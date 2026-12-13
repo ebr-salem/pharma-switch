@@ -13,8 +13,18 @@ const MainRouter: React.FC = () => {
 
   if (isBootstrapping) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-teal-800 font-bold">
-        جاري فتح الصيدلية...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-ps-ground px-4">
+        <div className="w-16 h-16 rounded-2xl bg-white border border-ps-border shadow-ps-elevated flex items-center justify-center p-2.5">
+          <img
+            src="/brand/logo-mark.png"
+            alt="PharmaSwitch"
+            className="w-full h-full object-contain"
+          />
+        </div>
+        <div className="text-center space-y-1">
+          <div className="text-sm font-extrabold text-ps-navy">جاري فتح الصيدلية...</div>
+          <div className="text-xs font-semibold text-ps-muted">تجهيز قاعدة البيانات المحلية</div>
+        </div>
       </div>
     );
   }

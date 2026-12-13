@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
   Check,
+  FileText,
   Gift,
   MessageCircle,
   Phone,
@@ -10,6 +11,7 @@ import {
   Search,
   Trash2,
   Truck,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -35,21 +37,24 @@ export const PurchasesPage: React.FC = () => {
   const { activePharmacy, activeUser, showToast } = useApp();
   const [subTab, setSubTab] = useState<'new' | 'suppliers' | 'history'>('new');
 
-  const suppliers = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    return localDb.suppliers.where('pharmacyId').equals(activePharmacy.id).toArray();
-  }, [activePharmacy?.id]) ?? [];
+  const suppliers =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.suppliers.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
 
-  const products = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    return localDb.products.where('pharmacyId').equals(activePharmacy.id).toArray();
-  }, [activePharmacy?.id]) ?? [];
+  const products =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.products.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
 
-  const purchases = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    const list = await localDb.purchases.where('pharmacyId').equals(activePharmacy.id).toArray();
-    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [activePharmacy?.id]) ?? [];
+  const purchases =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      const list = await localDb.purchases.where('pharmacyId').equals(activePharmacy.id).toArray();
+      return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }, [activePharmacy?.id]) ?? [];
 
   // Invoice Header State
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
@@ -206,35 +211,51 @@ export const PurchasesPage: React.FC = () => {
 
   return (
     <div className="p-3 sm:p-5 max-w-5xl mx-auto space-y-4">
-      {/* Sub-navigation */}
+      {/* Sub-navigation Segmented Control */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="inline-flex bg-white border border-slate-200 p-1 rounded-2xl text-xs sm:text-sm font-bold shadow-sm">
+        <div
+          role="tablist"
+          aria-label="أقسام المشتريات والموردين"
+          className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex bg-white border border-ps-border p-1 rounded-xl text-[11px] sm:text-sm font-extrabold shadow-ps-card"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === 'new'}
             onClick={() => setSubTab('new')}
-            className={`px-4 py-2 rounded-xl transition-all ${
-              subTab === 'new' ? 'bg-teal-700 text-white shadow' : 'text-slate-600'
+            className={`min-h-[40px] px-2 sm:px-4 py-2 rounded-lg transition-colors truncate ${
+              subTab === 'new'
+                ? 'bg-ps-dark text-white shadow-sm'
+                : 'text-slate-600 hover:text-ps-navy'
             }`}
           >
-            + فاتورة شراء سريعة
+            + فاتورة شراء
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === 'suppliers'}
             onClick={() => setSubTab('suppliers')}
-            className={`px-4 py-2 rounded-xl transition-all ${
-              subTab === 'suppliers' ? 'bg-teal-700 text-white shadow' : 'text-slate-600'
+            className={`min-h-[40px] px-2 sm:px-4 py-2 rounded-lg transition-colors truncate ps-num ${
+              subTab === 'suppliers'
+                ? 'bg-ps-dark text-white shadow-sm'
+                : 'text-slate-600 hover:text-ps-navy'
             }`}
           >
-            الموردون والمديونيات ({suppliers.length})
+            الموردون ({suppliers.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === 'history'}
             onClick={() => setSubTab('history')}
-            className={`px-4 py-2 rounded-xl transition-all ${
-              subTab === 'history' ? 'bg-teal-700 text-white shadow' : 'text-slate-600'
+            className={`min-h-[40px] px-2 sm:px-4 py-2 rounded-lg transition-colors truncate ps-num ${
+              subTab === 'history'
+                ? 'bg-ps-dark text-white shadow-sm'
+                : 'text-slate-600 hover:text-ps-navy'
             }`}
           >
-            سجل الفواتير ({purchases.length})
+            الفواتير ({purchases.length})
           </button>
         </div>
       </div>
@@ -242,31 +263,53 @@ export const PurchasesPage: React.FC = () => {
       {subTab === 'new' && (
         <form onSubmit={handleSavePurchase} className="space-y-4">
           {/* Header Card: Supplier + Invoice Number + Receive/Return toggle */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <Truck className="w-5 h-5 text-teal-700" />
-                <span>تسجيل فاتورة مخزن / مورد (بحساب البونص التلقائي)</span>
-              </h2>
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 px-3 py-1.5 rounded-xl border border-red-200 cursor-pointer">
+          <div className="ps-card p-4 sm:p-5 space-y-4">
+            <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
+                  <Truck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-sm sm:text-base text-ps-navy">
+                    تسجيل فاتورة مخزن / مورد
+                  </h2>
+                  <p className="text-[11px] text-ps-muted font-semibold">
+                    يحسب صافي تكلفة العلبة الحقيقي تلقائياً بعد الخصم والبونص المجاني
+                  </p>
+                </div>
+              </div>
+
+              <label
+                className={`inline-flex items-center gap-2 text-xs font-extrabold px-3 py-2 rounded-xl border cursor-pointer transition-colors ${
+                  isReturnInvoice
+                    ? 'bg-red-600 text-white border-red-700'
+                    : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100/70'
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={isReturnInvoice}
                   onChange={(e) => setIsReturnInvoice(e.target.checked)}
-                  className="accent-red-600"
+                  className="w-4 h-4 accent-red-700"
                 />
                 <span>مرتجع لمورد</span>
               </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-6">
-                <label className="block text-xs font-bold text-slate-600 mb-1">المخزن / المورد</label>
+              <div className="sm:col-span-7">
+                <label
+                  htmlFor="purchase-supplier"
+                  className="block text-xs font-extrabold text-slate-700 mb-1"
+                >
+                  المخزن / المورد
+                </label>
                 <div className="flex gap-2">
                   <select
+                    id="purchase-supplier"
                     value={activeSupplierId}
                     onChange={(e) => setSelectedSupplierId(e.target.value)}
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+                    className="ps-select flex-1 min-w-0 ps-num"
                   >
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -277,23 +320,29 @@ export const PurchasesPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowAddSupplier(true)}
-                    className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold shrink-0"
+                    className="ps-btn-secondary px-3 text-xs shrink-0"
                   >
-                    + مورد
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>مورد</span>
                   </button>
                 </div>
               </div>
 
-              <div className="sm:col-span-6">
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="purchase-inv-num"
+                  className="block text-xs font-extrabold text-slate-700 mb-1"
+                >
                   رقم فاتورة المورد (اختياري)
                 </label>
                 <input
+                  id="purchase-inv-num"
                   type="text"
+                  dir="ltr"
                   value={invoiceNumber}
                   onChange={(e) => setInvoiceNumber(e.target.value)}
-                  placeholder="مثال: INV-90452"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+                  placeholder="INV-90452"
+                  className="ps-input ps-code text-right"
                 />
               </div>
             </div>
@@ -301,38 +350,48 @@ export const PurchasesPage: React.FC = () => {
             {/* Fast Add Drug to Purchase Invoice */}
             <div className="relative pt-1">
               <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={drugQuery}
                     onChange={(e) => setDrugQuery(e.target.value)}
                     placeholder="ابحث لإضافة صنف للفاتورة أو امسح الباركود..."
-                    className="w-full pr-10 pl-4 py-3 rounded-2xl bg-slate-50 border border-slate-300 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="ps-input pr-10 bg-white"
                   />
+                  {drugQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setDrugQuery('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
-                  className="px-4 py-3 rounded-2xl bg-teal-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5"
+                  className="ps-btn-primary px-3.5 sm:px-4 shrink-0"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span>باركود</span>
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span className="hidden xs:inline sm:inline">باركود</span>
                 </button>
               </div>
 
               {matchingDrugs.length > 0 && (
-                <div className="absolute z-20 inset-x-0 mt-1 bg-white rounded-2xl border border-slate-200 shadow-xl divide-y divide-slate-100 overflow-hidden">
+                <div className="absolute z-20 inset-x-0 mt-1.5 bg-white rounded-xl border border-ps-border shadow-ps-elevated divide-y divide-slate-100 overflow-hidden">
                   {matchingDrugs.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => addProductToInvoice(p)}
-                      className="w-full px-4 py-3 text-right hover:bg-teal-50 flex items-center justify-between text-sm font-bold"
+                      className="w-full px-4 py-3 text-right hover:bg-brand-50 flex items-center justify-between gap-2 text-sm font-extrabold transition-colors"
                     >
-                      <span>{p.name}</span>
-                      <span className="text-xs text-teal-700">
-                        سعر الجمهور: {p.defaultBoxSalePrice} ج.م + إضافة
+                      <span className="text-ps-navy truncate">{p.name}</span>
+                      <span className="text-xs text-brand-700 shrink-0 ps-num">
+                        جمهور: {p.defaultBoxSalePrice} ج.م • + إضافة
                       </span>
                     </button>
                   ))}
@@ -343,9 +402,9 @@ export const PurchasesPage: React.FC = () => {
 
           {/* Purchase Items List with Live Bonus Net Cost Calculation */}
           {lines.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-8 text-center space-y-3">
-              <p className="text-sm font-bold text-slate-600">
-                اختر الأصناف من شريط البحث بالأعلى أو اضغط على صنف سريع للتجربة:
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-7 sm:p-8 text-center space-y-3">
+              <p className="text-sm font-extrabold text-slate-700">
+                اختر الأصناف من شريط البحث بالأعلى أو اضغط على صنف سريع لإضافته للفاتورة:
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 {products.slice(0, 4).map((p) => (
@@ -353,9 +412,9 @@ export const PurchasesPage: React.FC = () => {
                     key={p.id}
                     type="button"
                     onClick={() => addProductToInvoice(p)}
-                    className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-bold flex items-center gap-1"
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-900 border border-brand-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 text-brand-700 shrink-0" />
                     <span>{p.name}</span>
                   </button>
                 ))}
@@ -379,42 +438,50 @@ export const PurchasesPage: React.FC = () => {
                 };
 
                 return (
-                  <div
-                    key={line.productId}
-                    className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-sm sm:text-base text-slate-900">
-                        {idx + 1}. {line.productName}
-                      </span>
+                  <div key={line.productId} className="ps-card p-4 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-md bg-ps-dark text-white text-xs font-extrabold flex items-center justify-center shrink-0 ps-num">
+                          {idx + 1}
+                        </span>
+                        <span className="font-extrabold text-sm sm:text-base text-ps-navy truncate">
+                          {line.productName}
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1.5 text-slate-400 hover:text-red-600"
+                        aria-label="حذف السطر"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
 
-                    {/* Fast Horizontal Grid: Qty, Bonus, Public Price, Pharm Discount %, Expiry, Batch */}
-                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+                    {/* Responsive 6-Field Grid: 2 cols mobile, 3 cols tablet, 6 cols desktop */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
                       <div>
-                        <label className="block font-bold text-slate-600 mb-1">الكمية المستلمة (علبة)</label>
+                        <label className="block font-extrabold text-slate-600 mb-1">
+                          الكمية المستلمة
+                        </label>
                         <input
                           type="number"
                           min={1}
                           value={line.receivedBoxes}
                           onChange={(e) => {
                             const v = Math.max(0, Number(e.target.value || 0));
-                            updateLine({ receivedBoxes: v, orderedBoxes: Math.max(v, line.orderedBoxes) });
+                            updateLine({
+                              receivedBoxes: v,
+                              orderedBoxes: Math.max(v, line.orderedBoxes),
+                            });
                           }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-black text-sm text-center"
+                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num"
                         />
                       </div>
 
                       <div>
-                        <label className="block font-bold text-emerald-700 mb-1 flex items-center gap-1">
-                          <Gift className="w-3.5 h-3.5" />
+                        <label className="block font-extrabold text-emerald-700 mb-1 flex items-center gap-1">
+                          <Gift className="w-3.5 h-3.5 shrink-0" />
                           <span>بونص مجاني</span>
                         </label>
                         <input
@@ -424,26 +491,32 @@ export const PurchasesPage: React.FC = () => {
                           onChange={(e) =>
                             updateLine({ bonusBoxes: Math.max(0, Number(e.target.value || 0)) })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/50 font-black text-sm text-center text-emerald-900"
+                          className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50/60 focus:bg-white focus:border-emerald-600 focus:outline-none font-black text-sm text-center text-emerald-950 ps-num"
                         />
                       </div>
 
                       <div>
-                        <label className="block font-bold text-slate-600 mb-1">سعر الجمهور للعلبة</label>
+                        <label className="block font-extrabold text-slate-600 mb-1">
+                          سعر الجمهور (ج)
+                        </label>
                         <input
                           type="number"
                           min={0.5}
                           step="0.25"
                           value={line.publicPricePerBox}
                           onChange={(e) =>
-                            updateLine({ publicPricePerBox: Math.max(0, Number(e.target.value || 0)) })
+                            updateLine({
+                              publicPricePerBox: Math.max(0, Number(e.target.value || 0)),
+                            })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-black text-sm text-center"
+                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num"
                         />
                       </div>
 
                       <div>
-                        <label className="block font-bold text-slate-600 mb-1">خصم الصيدلي %</label>
+                        <label className="block font-extrabold text-slate-600 mb-1">
+                          خصم الصيدلي %
+                        </label>
                         <input
                           type="number"
                           min={0}
@@ -455,46 +528,59 @@ export const PurchasesPage: React.FC = () => {
                               pharmacistDiscountPct: Math.max(0, Number(e.target.value || 0)),
                             })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-black text-sm text-center"
+                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num"
                         />
                       </div>
 
                       <div>
-                        <label className="block font-bold text-slate-600 mb-1">تاريخ الصلاحية</label>
+                        <label className="block font-extrabold text-slate-600 mb-1">
+                          تاريخ الصلاحية
+                        </label>
                         <input
                           type="date"
                           required
+                          dir="ltr"
                           value={line.expiryDate}
                           onChange={(e) => updateLine({ expiryDate: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-xs"
+                          className="ps-input px-2 py-2 min-h-[40px] font-bold text-xs text-center ps-num"
                         />
                       </div>
 
                       <div>
-                        <label className="block font-bold text-slate-600 mb-1">رقم التشغيلة</label>
+                        <label className="block font-extrabold text-slate-600 mb-1">
+                          رقم التشغيلة
+                        </label>
                         <input
                           type="text"
+                          dir="ltr"
                           value={line.batchNumber}
                           onChange={(e) => updateLine({ batchNumber: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                          className="ps-input px-2.5 py-2 min-h-[40px] ps-code font-bold text-xs text-center"
                         />
                       </div>
                     </div>
 
                     {/* Live Net Cost & Real Profit Summary Strip */}
-                    <div className="bg-teal-50/80 border border-teal-100 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="space-x-3 space-x-reverse">
-                        <span className="text-slate-600">
-                          يدخل المخزن: <strong className="text-slate-900">{calc.totalBoxesEnteredStock} علب</strong>
+                    <div className="bg-brand-50/80 border border-brand-100 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ps-num">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="text-slate-600 font-semibold">
+                          يدخل المخزن:{' '}
+                          <strong className="text-ps-navy font-extrabold">
+                            {calc.totalBoxesEnteredStock} علب
+                          </strong>
                         </span>
-                        <span className="text-slate-600">
-                          صافي تكلفة العلبة الفعلي:{' '}
-                          <strong className="text-teal-800 text-sm">{calc.netCostPerBox} ج.م</strong>
+                        <span className="text-slate-600 font-semibold">
+                          صافي تكلفة العلبة:{' '}
+                          <strong className="text-brand-800 text-sm font-black">
+                            {calc.netCostPerBox} ج.م
+                          </strong>
                         </span>
                       </div>
                       <div className="font-extrabold text-emerald-800">
-                        ربح العلبة: {calc.expectedProfitPerBox} ج ({calc.realProfitMarginPct}%) • إجمالي السطر:{' '}
-                        <span className="text-slate-950 text-sm">{calc.lineTotalCost} ج.م</span>
+                        ربح العلبة: {calc.expectedProfitPerBox} ج ({calc.realProfitMarginPct}%) • الإجمالي:{' '}
+                        <span className="text-ps-navy text-sm font-black">
+                          {calc.lineTotalCost} ج.م
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -502,17 +588,24 @@ export const PurchasesPage: React.FC = () => {
               })}
 
               {/* Invoice Total & Payment Settlement Footer */}
-              <div className="bg-slate-900 text-white rounded-3xl p-5 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                  <div>
-                    <div className="text-xs text-slate-300">إجمالي فاتورة المورد</div>
-                    <div className="text-2xl font-black text-teal-300">{invoiceSubtotal} ج.م</div>
+              <div className="bg-ps-dark text-white rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-ps-elevated">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+                  <div className="sm:col-span-3 ps-num">
+                    <div className="text-xs text-slate-300 font-bold">إجمالي فاتورة المورد</div>
+                    <div className="text-2xl font-black text-brand-400 mt-0.5">
+                      {invoiceSubtotal} <span className="text-sm font-extrabold">ج.م</span>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      المبلغ المسدد الآن (اتركه فارغاً للسداد النقدي الكامل، أو 0 للآجل)
+
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="purchase-paid-amount"
+                      className="block text-xs font-bold text-slate-300 mb-1.5"
+                    >
+                      المبلغ المسدد الآن (فارغ = نقدي بالكامل، أو 0 للآجل)
                     </label>
                     <input
+                      id="purchase-paid-amount"
                       type="number"
                       min={0}
                       max={invoiceSubtotal}
@@ -520,15 +613,16 @@ export const PurchasesPage: React.FC = () => {
                       value={paidAmount}
                       onChange={(e) => setPaidAmount(e.target.value)}
                       placeholder={`نقدي بالكامل (${invoiceSubtotal} ج)`}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-bold text-sm"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder:text-slate-400 font-bold text-sm focus:outline-none focus:border-brand-400 ps-num"
                     />
                   </div>
-                  <div className="text-left">
+
+                  <div className="sm:col-span-4">
                     <button
                       type="submit"
-                      className="w-full py-3.5 px-5 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-2"
+                      className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
                     >
-                      <Check className="w-5 h-5" />
+                      <Check className="w-5 h-5 shrink-0" />
                       <span>اعتماد الفاتورة وتغذية المخزن</span>
                     </button>
                   </div>
@@ -541,50 +635,56 @@ export const PurchasesPage: React.FC = () => {
 
       {/* Suppliers & Direct Rep Call / WhatsApp Tab */}
       {subTab === 'suppliers' && (
-        <div className="space-y-3">
-          <div className="flex justify-end">
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="font-extrabold text-base text-ps-navy">قائمة الموردين والمديونيات</h2>
+              <p className="text-xs text-ps-muted font-medium">
+                تواصل مع المندوب مباشرة أو سجّل دفعات السداد
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setShowAddSupplier(true)}
-              className="px-4 py-2.5 rounded-2xl bg-teal-700 text-white font-bold text-xs sm:text-sm"
+              className="ps-btn-primary text-xs sm:text-sm"
             >
-              + إضافة مورد / مخزن جديد
+              <Plus className="w-4 h-4" />
+              <span>إضافة مورد / مخزن</span>
             </button>
           </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {suppliers.map((sup) => (
-              <div
-                key={sup.id}
-                className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm space-y-3"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h3 className="font-extrabold text-base text-slate-900">{sup.name}</h3>
-                    <p className="text-xs text-slate-500">
-                      المندوب: {sup.representativeName || 'غير محدد'} • شروط السداد:{' '}
+              <div key={sup.id} className="ps-card p-4 flex flex-col justify-between gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-base text-ps-navy truncate">{sup.name}</h3>
+                    <p className="text-xs text-ps-muted font-semibold mt-0.5">
+                      المندوب: {sup.representativeName || 'غير محدد'} • السداد:{' '}
                       {sup.paymentTermsDays === 0 ? 'نقدي' : `${sup.paymentTermsDays} يوم`}
                     </p>
                   </div>
-                  <div className="text-left">
-                    <div className="text-[11px] text-slate-500 font-bold">المديونية المستحقة</div>
+
+                  <div className="text-left shrink-0 ps-num">
+                    <div className="text-[11px] text-ps-muted font-bold">المديونية المستحقة</div>
                     <div
                       className={`text-lg font-black ${
                         sup.balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
                       }`}
                     >
-                      {sup.balanceDue} ج.م
+                      {sup.balanceDue} <span className="text-xs font-bold">ج.م</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Direct Contact & Debt Payment Actions (PRD Page 4) */}
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                {/* Direct Contact & Debt Payment Actions */}
+                <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
                   {sup.phone && (
                     <a
                       href={`tel:${sup.phone}`}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-ps-navy text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                     >
-                      <Phone className="w-3.5 h-3.5 text-teal-700" />
+                      <Phone className="w-3.5 h-3.5 text-brand-700 shrink-0" />
                       <span>اتصال بالمندوب</span>
                     </a>
                   )}
@@ -593,9 +693,9 @@ export const PurchasesPage: React.FC = () => {
                       href={`https://wa.me/${sup.whatsapp.replace(/[^0-9]/g, '')}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>طلب نواقص واتساب</span>
                     </a>
                   )}
@@ -606,9 +706,10 @@ export const PurchasesPage: React.FC = () => {
                         setPayingSupplierId(sup.id);
                         setPaySupplierAmt(String(sup.balanceDue));
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-teal-700 text-white text-xs font-bold mr-auto"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold flex items-center gap-1.5 mr-auto transition-colors"
                     >
-                      تسجيل سداد
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      <span>تسجيل سداد</span>
                     </button>
                   )}
                 </div>
@@ -622,36 +723,59 @@ export const PurchasesPage: React.FC = () => {
       {subTab === 'history' && (
         <div className="space-y-3">
           {purchases.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-              لا توجد فواتير مشتريات مسجلة بعد.
+            <div className="ps-card p-10 text-center space-y-2">
+              <FileText className="w-7 h-7 text-slate-400 mx-auto" />
+              <div className="text-sm font-extrabold text-ps-navy">
+                لا توجد فواتير مشتريات مسجلة بعد
+              </div>
+              <p className="text-xs text-ps-muted">
+                ابدأ بتسجيل أول فاتورة شراء لتغذية المخزن وحساب صافي التكلفة.
+              </p>
             </div>
           ) : (
             purchases.map((pur) => (
-              <div
-                key={pur.id}
-                className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-black text-sm text-slate-900">
-                      فاتورة {pur.invoiceNumber} — {pur.supplierName}
+              <div key={pur.id} className="ps-card p-4 space-y-3">
+                <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="ps-code px-2 py-0.5 rounded-md bg-slate-100 text-ps-navy font-bold text-xs">
+                      {pur.invoiceNumber}
                     </span>
-                    <span className="text-xs text-slate-500 mr-2">
+                    <span className="font-extrabold text-sm text-ps-navy">
+                      {pur.supplierName}
+                    </span>
+                    {pur.isReturn && (
+                      <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-900 border border-red-200 text-[10px] font-extrabold">
+                        مرتجع مورد
+                      </span>
+                    )}
+                    <span className="text-xs text-ps-muted font-semibold">
                       ({new Date(pur.createdAt).toLocaleDateString('ar-EG')})
                     </span>
                   </div>
-                  <div className="font-black text-base text-teal-800">{pur.subtotalCost} ج.م</div>
+                  <div className="font-black text-base text-brand-800 ps-num">
+                    {pur.subtotalCost} <span className="text-xs font-bold">ج.م</span>
+                  </div>
                 </div>
-                <div className="text-xs text-slate-600">
-                  {pur.items
-                    .map(
-                      (i) =>
-                        `${i.productName}: ${i.receivedBoxes} علبة${i.bonusBoxes > 0 ? ` + ${i.bonusBoxes} بونص` : ''} (صافي التكلفة ${i.netCostPerBox} ج)`
-                    )
-                    .join(' • ')}
+
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {pur.items.map((i) => (
+                    <span
+                      key={i.id}
+                      className="px-2.5 py-1 rounded-lg bg-ps-recessed border border-ps-border text-slate-700 font-semibold ps-num"
+                    >
+                      <strong className="text-ps-navy">{i.productName}</strong>: {i.receivedBoxes}{' '}
+                      علبة
+                      {i.bonusBoxes > 0 ? ` + ${i.bonusBoxes} بونص` : ''} (صافي {i.netCostPerBox}{' '}
+                      ج)
+                    </span>
+                  ))}
                 </div>
-                <div className="text-[11px] font-bold text-slate-500">
-                  المدفوع: {pur.paidAmount} ج.م | المتبقي آجل: {pur.remainingAmount} ج.م
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 border-t border-slate-100 text-xs font-bold ps-num">
+                  <span className="text-emerald-800">المدفوع: {pur.paidAmount} ج.م</span>
+                  <span className={pur.remainingAmount > 0 ? 'text-amber-700' : 'text-slate-500'}>
+                    المتبقي آجل: {pur.remainingAmount} ج.م
+                  </span>
                 </div>
               </div>
             ))
@@ -676,57 +800,87 @@ export const PurchasesPage: React.FC = () => {
 
       {/* Add Supplier Modal */}
       {showAddSupplier && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-supplier-title"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleCreateSupplier}
-            className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-3"
+            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base">إضافة مورد / مخزن أدوية</h3>
+            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
+              <h3 id="add-supplier-title" className="font-extrabold text-base text-ps-navy">
+                إضافة مورد / مخزن أدوية
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowAddSupplier(false)}
-                className="p-1.5 rounded-full bg-slate-100"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <input
-              type="text"
-              required
-              value={supName}
-              onChange={(e) => setSupName(e.target.value)}
-              placeholder="اسم المخزن / الشركة (مثال: مخزن النور للأدوية)"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-            />
-            <input
-              type="text"
-              value={supRep}
-              onChange={(e) => setSupRep(e.target.value)}
-              placeholder="اسم المندوب"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-2">
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                اسم المخزن / الشركة
+              </label>
               <input
-                type="tel"
-                value={supPhone}
-                onChange={(e) => setSupPhone(e.target.value)}
-                placeholder="موبايل المندوب / واتساب"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-              />
-              <input
-                type="number"
-                min={0}
-                value={supTerms}
-                onChange={(e) => setSupTerms(e.target.value)}
-                placeholder="فترة السماح بالأيام (15)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                type="text"
+                required
+                value={supName}
+                onChange={(e) => setSupName(e.target.value)}
+                placeholder="مثال: مخزن النور للأدوية"
+                className="ps-input"
               />
             </div>
-            <button
-              type="submit"
-              className="w-full py-3 rounded-2xl bg-teal-700 text-white font-bold text-sm"
-            >
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                اسم المندوب
+              </label>
+              <input
+                type="text"
+                value={supRep}
+                onChange={(e) => setSupRep(e.target.value)}
+                placeholder="اسم المندوب المسؤول"
+                className="ps-input"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  موبايل المندوب / واتساب
+                </label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  value={supPhone}
+                  onChange={(e) => setSupPhone(e.target.value)}
+                  placeholder="010xxxxxxxx"
+                  className="ps-input text-right ps-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  فترة السماح (بالأيام)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={supTerms}
+                  onChange={(e) => setSupTerms(e.target.value)}
+                  placeholder="15"
+                  className="ps-input ps-num"
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="ps-btn-primary w-full py-3">
               حفظ المورد
             </button>
           </form>
@@ -735,34 +889,46 @@ export const PurchasesPage: React.FC = () => {
 
       {/* Pay Supplier Debt Modal */}
       {payingSupplierId && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pay-supplier-title"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handlePaySupplier}
-            className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-3"
+            className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base">تسجيل دفعة سداد للمورد</h3>
+            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
+              <h3 id="pay-supplier-title" className="font-extrabold text-base text-ps-navy">
+                تسجيل دفعة سداد للمورد
+              </h3>
               <button
                 type="button"
                 onClick={() => setPayingSupplierId(null)}
-                className="p-1.5 rounded-full bg-slate-100"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <input
-              type="number"
-              min={1}
-              step="0.5"
-              required
-              value={paySupplierAmt}
-              onChange={(e) => setPaySupplierAmt(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-300 font-black text-lg text-center"
-            />
-            <button
-              type="submit"
-              className="w-full py-3 rounded-2xl bg-teal-700 text-white font-bold text-sm"
-            >
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                المبلغ المسدد (ج.م)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.5"
+                required
+                value={paySupplierAmt}
+                onChange={(e) => setPaySupplierAmt(e.target.value)}
+                className="ps-input font-black text-lg text-center ps-num"
+              />
+            </div>
+
+            <button type="submit" className="ps-btn-primary w-full py-3">
               تأكيد السداد
             </button>
           </form>

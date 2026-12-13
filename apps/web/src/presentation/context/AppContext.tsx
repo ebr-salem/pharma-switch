@@ -308,20 +308,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     >
       {children}
 
-      {/* Floating Crisp Toast Stack */}
-      <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92vw] max-w-md pointer-events-none">
+      {/* Floating Crisp Toast Stack (Anchored away from RTL primary search & titles) */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed top-16 inset-x-3 sm:inset-x-auto sm:left-5 z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto px-4 py-3 rounded-2xl shadow-lg border text-sm font-semibold flex items-center justify-between transition-all ${
+            className={`pointer-events-auto ps-modal-panel px-4 py-3 rounded-xl shadow-ps-elevated border text-xs sm:text-sm font-bold flex items-center gap-2.5 ${
               t.type === 'error'
-                ? 'bg-red-600 text-white border-red-700'
+                ? 'bg-red-700 text-white border-red-800'
                 : t.type === 'info'
-                  ? 'bg-amber-500 text-slate-950 border-amber-600'
-                  : 'bg-teal-800 text-white border-teal-900'
+                  ? 'bg-ps-dark text-white border-slate-800'
+                  : 'bg-brand-800 text-white border-brand-900'
             }`}
           >
-            <span>{t.text}</span>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                t.type === 'error'
+                  ? 'bg-red-300'
+                  : t.type === 'info'
+                    ? 'bg-amber-400'
+                    : 'bg-brand-300'
+              }`}
+            />
+            <span className="leading-snug">{t.text}</span>
           </div>
         ))}
       </div>

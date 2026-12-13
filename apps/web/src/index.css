@@ -2,18 +2,155 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ps-teal: #0d9488;
+  --ps-teal-hover: #0f766e;
+  --ps-teal-deep: #115e59;
+  --ps-teal-tint: #f0fdfa;
+  --ps-teal-mint: #ccfbf1;
+  --ps-navy: #0f172a;
+  --ps-navy-deep: #0b1120;
+  --ps-ground: #f4f6f8;
+  --ps-surface: #ffffff;
+  --ps-recessed: #f8fafc;
+  --ps-border: #e2e8f0;
+  --ps-border-strong: #cbd5e1;
+  --ps-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @layer base {
   html {
     font-family: 'Cairo', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    background-color: var(--ps-ground);
+    color: var(--ps-navy);
+    text-rendering: optimizeLegibility;
   }
+
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
+
+  input[type='number'] {
+    -moz-appearance: textfield;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Crisp keyboard & scanner accessibility ring */
+  :focus-visible {
+    outline: 2px solid var(--ps-teal);
+    outline-offset: 2px;
+  }
 }
 
+@layer components {
+  /* Reusable PharmaSwitch Structural Surface */
+  .ps-card {
+    @apply bg-white border border-ps-border rounded-2xl shadow-ps-card;
+  }
+
+  /* Standardized Accessible Form Input */
+  .ps-input {
+    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-xl bg-ps-recessed border border-slate-300 text-ps-navy text-sm font-semibold placeholder:text-slate-400 placeholder:font-normal transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+  }
+
+  .ps-select {
+    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-xl bg-ps-recessed border border-slate-300 text-ps-navy text-sm font-bold transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+  }
+
+  /* Primary Operational Action */
+  .ps-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  /* Secondary Neutral Action */
+  .ps-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-ps-navy border border-slate-300 font-bold text-sm shadow-ps-card transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  /* Dark Navy Contrast Action */
+  .ps-btn-navy {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-ps-dark hover:bg-ps-navy text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  /* Tabular numerals & BiDi-safe codes */
+  .ps-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ps-code {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Safe-area utilities for mobile bottom bars & sheets */
 .safe-bottom {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.safe-sheet-bottom {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+/* Hide horizontal scrollbar on filter strips while keeping touch scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle modal/sheet arrival (Impeccable motion craft: 220ms ease-out) */
+@keyframes psSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes psBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ps-modal-backdrop {
+  animation: psBackdropIn 180ms var(--ps-ease-out) both;
+}
+
+.ps-modal-panel {
+  animation: psSheetIn 220ms var(--ps-ease-out) both;
+}
+
+/* Respect Reduced Motion preference (Impeccable motion craft rule) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .ps-modal-panel {
+    transform: none !important;
+  }
 }
