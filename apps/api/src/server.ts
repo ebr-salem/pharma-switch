@@ -4,6 +4,7 @@ import jwt from '@fastify/jwt';
 import { createPgPool } from './infrastructure/db/pool.js';
 import { runMigrations } from './infrastructure/db/migrations.js';
 import { PostgresPharmacyRepository } from './infrastructure/repositories/PostgresPharmacyRepository.js';
+import { SyncRealtimeHub } from './infrastructure/realtime/SyncRealtimeHub.js';
 import { AuthUseCases } from './application/use-cases/AuthUseCases.js';
 import { SyncUseCases } from './application/use-cases/SyncUseCases.js';
 import { registerApiRoutes } from './presentation/routes/apiRoutes.js';
@@ -70,8 +71,9 @@ async function bootstrap() {
   const pharmacyRepo = new PostgresPharmacyRepository(pool);
   const authUseCases = new AuthUseCases(pharmacyRepo);
   const syncUseCases = new SyncUseCases(pharmacyRepo);
+  const realtimeHub = new SyncRealtimeHub();
 
-  registerApiRoutes(app, { authUseCases, syncUseCases });
+  registerApiRoutes(app, { authUseCases, syncUseCases, realtimeHub, allowedOrigins });
 
   const port = Number(process.env.PORT ?? 4000);
   await app.listen({ port, host: '0.0.0.0' });

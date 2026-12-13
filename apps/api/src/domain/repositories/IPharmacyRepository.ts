@@ -21,6 +21,7 @@ export interface PharmacySnapshot {
   sales: SaleInvoice[];
   adjustments: StockAdjustment[];
   auditLogs: AuditLogEntry[];
+  syncRevision: number;
   serverTimestamp: string;
 }
 
@@ -28,6 +29,7 @@ export interface SyncBatchResult {
   appliedIds: string[];
   skippedDuplicateIds: string[];
   conflicts: { operationId: string; reason: string }[];
+  syncRevision: number;
   serverTimestamp: string;
 }
 
@@ -38,6 +40,7 @@ export interface SyncBatchResult {
 export interface IPharmacyRepository {
   findPharmacyByPhone(phone: string): Promise<{ pharmacy: PharmacyProfile; passwordHash: string } | null>;
   findPharmacyById(pharmacyId: string): Promise<PharmacyProfile | null>;
+  getSyncRevision(pharmacyId: string): Promise<number>;
   createPharmacyWithSnapshot(params: {
     pharmacy: PharmacyProfile;
     passwordHash: string;
@@ -49,7 +52,10 @@ export interface IPharmacyRepository {
     sales: SaleInvoice[];
     auditLogs: AuditLogEntry[];
   }): Promise<void>;
-  replacePharmacySnapshot(pharmacyId: string, snapshot: Omit<PharmacySnapshot, 'serverTimestamp'>): Promise<void>;
+  replacePharmacySnapshot(
+    pharmacyId: string,
+    snapshot: Omit<PharmacySnapshot, 'serverTimestamp' | 'syncRevision'>
+  ): Promise<void>;
   getPharmacySnapshot(pharmacyId: string): Promise<PharmacySnapshot>;
   applySyncOperations(pharmacyId: string, operations: SyncOperation[]): Promise<SyncBatchResult>;
 }

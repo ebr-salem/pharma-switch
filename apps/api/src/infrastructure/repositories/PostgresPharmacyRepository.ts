@@ -60,6 +60,17 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     };
   }
 
+  async getSyncRevision(pharmacyId: string): Promise<number> {
+    const res = await this.pool.query(
+      `SELECT sync_revision FROM pharmacies WHERE id = $1`,
+      [pharmacyId]
+    );
+    if (res.rowCount === 0) {
+      throw new Error('الصيدلية غير موجودة.');
+    }
+    return Number(res.rows[0].sync_revision ?? 1);
+  }
+
   async createPharmacyWithSnapshot(params: {
     pharmacy: PharmacyProfile;
     passwordHash: string;
@@ -110,7 +121,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
 
   async replacePharmacySnapshot(
     pharmacyId: string,
-    snapshot: Omit<PharmacySnapshot, 'serverTimestamp'>
+    snapshot: Omit<PharmacySnapshot, 'serverTimestamp' | 'syncRevision'>
   ): Promise<void> {
     const client = await this.pool.connect();
     try {
@@ -138,6 +149,11 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
         adjustments: snapshot.adjustments ?? [],
         auditLogs: snapshot.auditLogs ?? [],
       });
+
+      await client.query(
+        `UPDATE pharmacies SET sync_revision = sync_revision + 1 WHERE id = $1`,
+        [pharmacyId]
+      );
 
       await client.query('COMMIT');
     } catch (err) {
@@ -221,10 +237,23 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
   }
 
   async getPharmacySnapshot(pharmacyId: string): Promise<PharmacySnapshot> {
-    const pharmacy = await this.findPharmacyById(pharmacyId);
-    if (!pharmacy) {
+    const phRes = await this.pool.query(
+      `SELECT id, name, phone, address, is_demo, sync_revision, created_at FROM pharmacies WHERE id = $1`,
+      [pharmacyId]
+    );
+    if (phRes.rowCount === 0) {
       throw new Error('الصيدلية غير موجودة.');
     }
+    const phRow = phRes.rows[0];
+    const pharmacy: PharmacyProfile = {
+      id: phRow.id,
+      name: phRow.name,
+      phone: phRow.phone,
+      address: phRow.address,
+      isDemo: phRow.is_demo,
+      createdAt: new Date(phRow.created_at).toISOString(),
+    };
+    const syncRevision = Number(phRow.sync_revision ?? 1);
 
     const [usersRes, supRes, prodRes, batchRes, purRes, salesRes, adjRes, audRes] =
       await Promise.all([
@@ -260,6 +289,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       sales: salesRes.rows.map((r) => r.data as SaleInvoice),
       adjustments: adjRes.rows.map((r) => r.data as StockAdjustment),
       auditLogs: audRes.rows.map((r) => r.data as AuditLogEntry),
+      syncRevision,
       serverTimestamp: new Date().toISOString(),
     };
   }
@@ -271,6 +301,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     const appliedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
     const conflicts: { operationId: string; reason: string }[] = [];
+    let syncRevision = 1;
 
     const client = await this.pool.connect();
     try {
@@ -295,6 +326,14 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
             [op.id, pharmacyId, op.type]
           );
 
+          const revRes = await client.query(
+            `UPDATE pharmacies SET sync_revision = sync_revision + 1 WHERE id = $1 RETURNING sync_revision`,
+            [pharmacyId]
+          );
+          if ((revRes.rowCount ?? 0) > 0) {
+            syncRevision = Number(revRes.rows[0].sync_revision);
+          }
+
           await client.query('COMMIT');
           appliedIds.push(op.id);
         } catch (opErr) {
@@ -305,6 +344,14 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
           });
         }
       }
+
+      if (appliedIds.length === 0) {
+        const curRev = await client.query(
+          `SELECT sync_revision FROM pharmacies WHERE id = $1`,
+          [pharmacyId]
+        );
+        syncRevision = Number(curRev.rows[0]?.sync_revision ?? 1);
+      }
     } finally {
       client.release();
     }
@@ -313,6 +360,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       appliedIds,
       skippedDuplicateIds,
       conflicts,
+      syncRevision,
       serverTimestamp: new Date().toISOString(),
     };
   }

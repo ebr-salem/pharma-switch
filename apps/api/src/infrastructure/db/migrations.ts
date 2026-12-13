@@ -9,8 +9,10 @@ export async function runMigrations(pool: pg.Pool): Promise<void> {
       address TEXT NOT NULL DEFAULT '',
       is_demo BOOLEAN NOT NULL DEFAULT FALSE,
       password_hash TEXT NOT NULL,
+      sync_revision BIGINT NOT NULL DEFAULT 1,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS sync_revision BIGINT NOT NULL DEFAULT 1;
 
     CREATE TABLE IF NOT EXISTS app_users (
       id TEXT PRIMARY KEY,

@@ -32,9 +32,17 @@ export class SyncUseCases {
     return this.repo.getPharmacySnapshot(pharmacyId);
   }
 
+  async getSyncStatus(pharmacyId: string): Promise<{ syncRevision: number; serverTimestamp: string }> {
+    const syncRevision = await this.repo.getSyncRevision(pharmacyId);
+    return {
+      syncRevision,
+      serverTimestamp: new Date().toISOString(),
+    };
+  }
+
   async restoreBackup(
     pharmacyId: string,
-    snapshot: Omit<PharmacySnapshot, 'serverTimestamp'>
+    snapshot: Omit<PharmacySnapshot, 'serverTimestamp' | 'syncRevision'>
   ): Promise<PharmacySnapshot> {
     await this.repo.replacePharmacySnapshot(pharmacyId, snapshot);
     return this.repo.getPharmacySnapshot(pharmacyId);

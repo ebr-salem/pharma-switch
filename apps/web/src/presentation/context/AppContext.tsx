@@ -101,52 +101,139 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setIsSyncing(true);
     try {
-      const res = await OfflinePharmacyService.syncPendingOperations(activePharmacyId);
+      const res = await OfflinePharmacyService.synchronizePharmacy(activePharmacyId, {
+        forcePull: true,
+      });
       if (res.syncedCount > 0) {
-        showToast(`تمت مزامنة ${res.syncedCount} عملية مع السحابة بنجاح`, 'success');
+        showToast(`تم رفع ${res.syncedCount} عملية وتحديث البيانات من السحابة بنجاح`, 'success');
+      } else if (res.online) {
+        showToast('تمت المزامنة وتحديث كافة البيانات من السحابة بنجاح', 'success');
       }
     } finally {
       setIsSyncing(false);
     }
   }, [activePharmacyId, showToast]);
 
-  // 3 Reliable Sync Triggers (PRD Page 7 & Page 29):
-  // 1) Immediate on internet reconnect ('online')
-  // 2) On app open / tab resume ('visibilitychange')
-  // 3) Manual sync button (triggerSyncNow)
+  // Two-Way Sync Triggers:
+  // 1) Immediate on internet reconnect ('online') & app open / tab focus ('visibilitychange' / 'focus')
+  // 2) Real-Time SSE stream (/api/sync/events) for sub-second multi-device updates
+  // 3) Lightweight 12s status check fallback when tab is visible
+  // 4) Manual sync button (triggerSyncNow)
   useEffect(() => {
     const updateNetState = () => {
       const online = ApiClient.isEffectivelyOnline();
       setIsOnline(online);
       setIsSimulatedOffline(ApiClient.isSimulatedOffline());
       if (online && activePharmacyId) {
-        void OfflinePharmacyService.syncPendingOperations(activePharmacyId);
+        void OfflinePharmacyService.synchronizePharmacy(activePharmacyId);
       }
     };
 
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && ApiClient.isEffectivelyOnline() && activePharmacyId) {
-        void OfflinePharmacyService.syncPendingOperations(activePharmacyId);
+    const onVisibilityOrFocus = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        ApiClient.isEffectivelyOnline() &&
+        activePharmacyId
+      ) {
+        void OfflinePharmacyService.synchronizePharmacy(activePharmacyId);
       }
     };
 
     window.addEventListener('online', updateNetState);
     window.addEventListener('offline', updateNetState);
     window.addEventListener('pharma-network-toggle', updateNetState);
-    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
-    // Trigger on initial mount when pharmacy is active
+    // Trigger full two-way sync on initial mount when pharmacy is active
     if (activePharmacyId && ApiClient.isEffectivelyOnline()) {
-      void OfflinePharmacyService.syncPendingOperations(activePharmacyId);
+      void OfflinePharmacyService.synchronizePharmacy(activePharmacyId);
     }
+
+    // Lightweight periodic revision check while tab is visible (resilient fallback)
+    const fallbackTimer = window.setInterval(() => {
+      if (
+        activePharmacyId &&
+        document.visibilityState === 'visible' &&
+        ApiClient.isEffectivelyOnline()
+      ) {
+        void OfflinePharmacyService.synchronizePharmacy(activePharmacyId);
+      }
+    }, 12_000);
 
     return () => {
       window.removeEventListener('online', updateNetState);
       window.removeEventListener('offline', updateNetState);
       window.removeEventListener('pharma-network-toggle', updateNetState);
-      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.clearInterval(fallbackTimer);
     };
   }, [activePharmacyId]);
+
+  // Real-Time Server-Sent Events (SSE) subscription for instant multi-device updates
+  useEffect(() => {
+    if (!activePharmacyId || !isOnline || !ApiClient.hasToken()) {
+      return;
+    }
+
+    let cancelled = false;
+    let currentAbort: AbortController | null = null;
+    let reconnectTimer: number | null = null;
+    let backoffMs = 1500;
+
+    const connectLoop = async () => {
+      if (cancelled || !ApiClient.isEffectivelyOnline() || !ApiClient.hasToken()) {
+        return;
+      }
+
+      const controller = new AbortController();
+      currentAbort = controller;
+
+      try {
+        await ApiClient.connectSyncEventsStream({
+          signal: controller.signal,
+          onEvent: (evt) => {
+            backoffMs = 1500; // Reset backoff on healthy stream data
+            if (evt.pharmacyId !== activePharmacyId) return;
+            // Ignore self-echo when we already pushed from this tab unless revision jumped higher
+            if (
+              evt.type === 'SYNC_UPDATED' &&
+              evt.sourceDeviceId &&
+              evt.sourceDeviceId === ApiClient.getDeviceId()
+            ) {
+              return;
+            }
+            void OfflinePharmacyService.synchronizePharmacy(activePharmacyId, {
+              expectedMinRevision: evt.syncRevision,
+            });
+          },
+        });
+      } catch {
+        // Stream ended or dropped; schedule reconnect below if still active & online
+      }
+
+      if (!cancelled && ApiClient.isEffectivelyOnline()) {
+        const delay = backoffMs;
+        backoffMs = Math.min(15_000, backoffMs * 2);
+        reconnectTimer = window.setTimeout(() => {
+          void connectLoop();
+        }, delay);
+      }
+    };
+
+    void connectLoop();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      if (currentAbort) {
+        currentAbort.abort();
+      }
+    };
+  }, [activePharmacyId, isOnline]);
 
   useEffect(() => {
     const handler = (e: Event) => {

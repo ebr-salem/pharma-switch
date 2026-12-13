@@ -58,11 +58,26 @@ export interface PurchaseDraftItem {
  * and triggers non-blocking cloud synchronization when online.
  */
 export class OfflinePharmacyService {
-  private static syncInFlight = false;
+  private static activeSyncPromise: Promise<{
+    syncedCount: number;
+    pulled: boolean;
+    remainingCount: number;
+    online: boolean;
+  }> | null = null;
+  private static rerunRequested = false;
+  private static rerunForcePull = false;
+  private static rerunExpectedRevision = 0;
 
-  static async hydrateSnapshotToLocal(snapshot: CloudSnapshot): Promise<void> {
+  private static revisionKey(pharmacyId: string): string {
+    return `syncRevision:${pharmacyId}`;
+  }
+
+  static async hydrateSnapshotToLocal(
+    snapshot: CloudSnapshot,
+    options?: { skipIfPendingQueue?: boolean; preserveActiveUser?: boolean }
+  ): Promise<boolean> {
     const pid = snapshot.pharmacy.id;
-    await localDb.transaction(
+    return localDb.transaction(
       'rw',
       [
         localDb.pharmacies,
@@ -74,9 +89,23 @@ export class OfflinePharmacyService {
         localDb.sales,
         localDb.adjustments,
         localDb.auditLogs,
+        localDb.syncQueue,
         localDb.meta,
       ],
       async () => {
+        if (options?.skipIfPendingQueue) {
+          const actionablePending = await localDb.syncQueue
+            .where('pharmacyId')
+            .equals(pid)
+            .filter((op) => op.status === 'PENDING' || (op.retryCount ?? 0) < 3)
+            .count();
+          if (actionablePending > 0) {
+            return false;
+          }
+        }
+
+        const existingActiveUser = await localDb.meta.get('activeUserId');
+
         await localDb.pharmacies.put(snapshot.pharmacy);
         await localDb.users.where('pharmacyId').equals(pid).delete();
         await localDb.suppliers.where('pharmacyId').equals(pid).delete();
@@ -97,9 +126,30 @@ export class OfflinePharmacyService {
         if (snapshot.auditLogs?.length) await localDb.auditLogs.bulkPut(snapshot.auditLogs);
 
         await localDb.meta.put({ key: 'activePharmacyId', value: pid });
-        if (snapshot.users?.[0]) {
+
+        const shouldPreserve = options?.preserveActiveUser !== false;
+        const preservedStillValid =
+          shouldPreserve &&
+          existingActiveUser?.value &&
+          snapshot.users?.some((u) => u.id === existingActiveUser.value && u.active);
+
+        if (preservedStillValid && existingActiveUser) {
+          await localDb.meta.put({ key: 'activeUserId', value: existingActiveUser.value });
+        } else if (snapshot.users?.[0]) {
           await localDb.meta.put({ key: 'activeUserId', value: snapshot.users[0].id });
         }
+
+        if (typeof snapshot.syncRevision === 'number' && snapshot.syncRevision > 0) {
+          await localDb.meta.put({
+            key: this.revisionKey(pid),
+            value: String(snapshot.syncRevision),
+          });
+        }
+        if (snapshot.serverTimestamp) {
+          await localDb.meta.put({ key: 'lastSyncedAt', value: snapshot.serverTimestamp });
+        }
+
+        return true;
       }
     );
   }
@@ -893,54 +943,182 @@ export class OfflinePharmacyService {
   }
 
   /**
-   * Reliable Sync Queue Processor (Idempotent UUID push to PostgreSQL API).
+   * Full Two-Way Synchronization Engine (Push -> Pull with atomic revision check):
+   * 1) Pushes all pending local UUID operations to PostgreSQL first so offline work is never lost.
+   * 2) Compares local syncRevision against cloud syncRevision and pulls remote updates made on other devices.
    */
-  static async syncPendingOperations(pharmacyId: string): Promise<{
+  static async synchronizePharmacy(
+    pharmacyId: string,
+    options?: { forcePull?: boolean; expectedMinRevision?: number }
+  ): Promise<{
     syncedCount: number;
+    pulled: boolean;
     remainingCount: number;
     online: boolean;
   }> {
-    if (!ApiClient.isEffectivelyOnline()) {
+    if (!ApiClient.isEffectivelyOnline() || !ApiClient.hasToken()) {
       const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
-      return { syncedCount: 0, remainingCount: rem, online: false };
+      return { syncedCount: 0, pulled: false, remainingCount: rem, online: false };
     }
 
-    if (this.syncInFlight) {
-      const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
-      return { syncedCount: 0, remainingCount: rem, online: true };
+    if (this.activeSyncPromise) {
+      this.rerunRequested = true;
+      if (options?.forcePull) {
+        this.rerunForcePull = true;
+      }
+      if (options?.expectedMinRevision && options.expectedMinRevision > this.rerunExpectedRevision) {
+        this.rerunExpectedRevision = options.expectedMinRevision;
+      }
+      return this.activeSyncPromise;
     }
 
-    const pending = await localDb.syncQueue
-      .where('pharmacyId')
-      .equals(pharmacyId)
-      .sortBy('clientTimestamp');
-
-    if (pending.length === 0) {
-      return { syncedCount: 0, remainingCount: 0, online: true };
-    }
-
-    this.syncInFlight = true;
+    this.activeSyncPromise = this.runSyncLoop(pharmacyId, options);
     try {
-      const res = await ApiClient.pushSyncOperations(pending);
-      const completedIds = [...res.appliedIds, ...res.skippedDuplicateIds];
-      if (completedIds.length > 0) {
-        await localDb.syncQueue.bulkDelete(completedIds);
-      }
-      for (const conflict of res.conflicts) {
-        await localDb.syncQueue.update(conflict.operationId, {
-          status: 'CONFLICT',
-          errorMessage: conflict.reason,
-        });
-      }
-      await localDb.meta.put({ key: 'lastSyncedAt', value: res.serverTimestamp });
-      const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
-      return { syncedCount: completedIds.length, remainingCount: rem, online: true };
-    } catch {
-      const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
-      return { syncedCount: 0, remainingCount: rem, online: false };
+      return await this.activeSyncPromise;
     } finally {
-      this.syncInFlight = false;
+      this.activeSyncPromise = null;
     }
+  }
+
+  static async syncPendingOperations(pharmacyId: string): Promise<{
+    syncedCount: number;
+    pulled: boolean;
+    remainingCount: number;
+    online: boolean;
+  }> {
+    return this.synchronizePharmacy(pharmacyId);
+  }
+
+  private static async runSyncLoop(
+    pharmacyId: string,
+    initialOptions?: { forcePull?: boolean; expectedMinRevision?: number }
+  ): Promise<{
+    syncedCount: number;
+    pulled: boolean;
+    remainingCount: number;
+    online: boolean;
+  }> {
+    let totalSynced = 0;
+    let anyPulled = false;
+    let forcePull = Boolean(initialOptions?.forcePull);
+    let expectedMinRevision = initialOptions?.expectedMinRevision ?? 0;
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      this.rerunRequested = false;
+      this.rerunForcePull = false;
+      this.rerunExpectedRevision = 0;
+
+      if (!ApiClient.isEffectivelyOnline() || !ApiClient.hasToken()) {
+        const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
+        return { syncedCount: totalSynced, pulled: anyPulled, remainingCount: rem, online: false };
+      }
+
+      try {
+        // --- STEP 1: PUSH pending local operations first ---
+        const allQueued = await localDb.syncQueue
+          .where('pharmacyId')
+          .equals(pharmacyId)
+          .sortBy('clientTimestamp');
+        const actionable = allQueued.filter(
+          (op) => op.status === 'PENDING' || (op.retryCount ?? 0) < 3
+        );
+
+        const localRevBeforePush = Number(
+          (await localDb.meta.get(this.revisionKey(pharmacyId)))?.value ?? 0
+        );
+        let skipPullAfterCleanSingleDevicePush = false;
+
+        if (actionable.length > 0) {
+          const res = await ApiClient.pushSyncOperations(actionable);
+          const completedIds = [...res.appliedIds, ...res.skippedDuplicateIds];
+          if (completedIds.length > 0) {
+            await localDb.syncQueue.bulkDelete(completedIds);
+            totalSynced += completedIds.length;
+          }
+
+          for (const conflict of res.conflicts) {
+            const prevOp = actionable.find((o) => o.id === conflict.operationId);
+            const nextRetry = (prevOp?.retryCount ?? 0) + 1;
+            await localDb.syncQueue.update(conflict.operationId, {
+              status: 'CONFLICT',
+              retryCount: nextRetry,
+              errorMessage: conflict.reason,
+            });
+          }
+
+          await localDb.meta.put({ key: 'lastSyncedAt', value: res.serverTimestamp });
+
+          // Fast-path optimization: if this device was already in sync with localRevBeforePush
+          // and our applied ops account for 100% of the server revision increment, no remote changes exist.
+          if (
+            !forcePull &&
+            localRevBeforePush > 0 &&
+            res.conflicts.length === 0 &&
+            res.syncRevision === localRevBeforePush + res.appliedIds.length &&
+            res.syncRevision >= expectedMinRevision
+          ) {
+            await localDb.meta.put({
+              key: this.revisionKey(pharmacyId),
+              value: String(res.syncRevision),
+            });
+            skipPullAfterCleanSingleDevicePush = true;
+          }
+        }
+
+        // --- STEP 2: PULL remote changes from other devices if needed ---
+        if (!skipPullAfterCleanSingleDevicePush) {
+          const remainingActionable = await localDb.syncQueue
+            .where('pharmacyId')
+            .equals(pharmacyId)
+            .filter((op) => op.status === 'PENDING' || (op.retryCount ?? 0) < 3)
+            .count();
+
+          if (remainingActionable === 0) {
+            const currentLocalRev = Number(
+              (await localDb.meta.get(this.revisionKey(pharmacyId)))?.value ?? 0
+            );
+
+            let shouldPull =
+              forcePull ||
+              currentLocalRev === 0 ||
+              (expectedMinRevision > 0 && expectedMinRevision > currentLocalRev);
+
+            if (!shouldPull) {
+              const status = await ApiClient.getSyncStatus();
+              if (status.syncRevision !== currentLocalRev) {
+                shouldPull = true;
+              }
+            }
+
+            if (shouldPull) {
+              const { snapshot } = await ApiClient.pullSnapshot();
+              const hydrated = await this.hydrateSnapshotToLocal(snapshot, {
+                skipIfPendingQueue: true,
+                preserveActiveUser: true,
+              });
+              if (hydrated) {
+                anyPulled = true;
+              } else {
+                // A new local operation was queued while pull was in flight -> loop immediately to push it!
+                this.rerunRequested = true;
+              }
+            }
+          }
+        }
+      } catch {
+        const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
+        return { syncedCount: totalSynced, pulled: anyPulled, remainingCount: rem, online: false };
+      }
+
+      if (!this.rerunRequested) {
+        break;
+      }
+      forcePull = this.rerunForcePull;
+      expectedMinRevision = this.rerunExpectedRevision;
+    }
+
+    const rem = await localDb.syncQueue.where('pharmacyId').equals(pharmacyId).count();
+    return { syncedCount: totalSynced, pulled: anyPulled, remainingCount: rem, online: true };
   }
 
   /**
@@ -990,10 +1168,11 @@ export class OfflinePharmacyService {
       auditLogs: (backup.auditLogs ?? []).map((x) => ({ ...x, pharmacyId })),
     };
 
-    await this.hydrateSnapshotToLocal(normalized);
-    if (ApiClient.isEffectivelyOnline()) {
+    await this.hydrateSnapshotToLocal(normalized, { preserveActiveUser: false });
+    if (ApiClient.isEffectivelyOnline() && ApiClient.hasToken()) {
       try {
-        await ApiClient.restoreCloudBackup(normalized);
+        const { snapshot } = await ApiClient.restoreCloudBackup(normalized);
+        await this.hydrateSnapshotToLocal(snapshot, { preserveActiveUser: true });
       } catch {
         // local restore already succeeded
       }
