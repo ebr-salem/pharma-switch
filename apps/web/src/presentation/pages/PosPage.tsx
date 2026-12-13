@@ -6,10 +6,12 @@ import {
   Ban,
   Camera,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   History,
   Minus,
   Plus,
+  Receipt,
   RotateCcw,
   Search,
   SplitSquareVertical,
@@ -33,7 +35,10 @@ import {
   type UnitType,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
-import { OfflinePharmacyService, type CartDraftItem } from '../../application/OfflinePharmacyService';
+import {
+  OfflinePharmacyService,
+  type CartDraftItem,
+} from '../../application/OfflinePharmacyService';
 import { useHardwareBarcodeScanner } from '../../infrastructure/scanner/useHardwareScanner';
 import {
   playErrorTone,
@@ -60,22 +65,26 @@ export const PosPage: React.FC = () => {
   const [secondMethod, setSecondMethod] = useState<PaymentMethod>('INSTAPAY');
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const invoiceSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const products = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    return localDb.products.where('pharmacyId').equals(activePharmacy.id).toArray();
-  }, [activePharmacy?.id]) ?? [];
+  const products =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.products.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
 
-  const batches = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    return localDb.batches.where('pharmacyId').equals(activePharmacy.id).toArray();
-  }, [activePharmacy?.id]) ?? [];
+  const batches =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.batches.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
 
-  const recentSales = useLiveQuery(async () => {
-    if (!activePharmacy) return [];
-    const list = await localDb.sales.where('pharmacyId').equals(activePharmacy.id).toArray();
-    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
-  }, [activePharmacy?.id]) ?? [];
+  const recentSales =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      const list = await localDb.sales.where('pharmacyId').equals(activePharmacy.id).toArray();
+      return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
+    }, [activePharmacy?.id]) ?? [];
 
   const batchesByProduct = useMemo(() => {
     const map = new Map<string, Batch[]>();
@@ -96,7 +105,7 @@ export const PosPage: React.FC = () => {
         playErrorTone();
         if (inspection.totalExpiredBaseUnits > 0) {
           showToast(
-            `⛔ محظور البيع: "${product.name}" منتهي الصلاحية بالكامل على الرف!`,
+            `محظور البيع: "${product.name}" منتهي الصلاحية بالكامل على الرف!`,
             'error'
           );
         } else {
@@ -217,6 +226,11 @@ export const PosPage: React.FC = () => {
     [cartSubtotal, invoiceDiscount]
   );
 
+  const hasCartErrors = useMemo(
+    () => evaluatedCart.some((x) => Boolean(x.error)),
+    [evaluatedCart]
+  );
+
   const updateCartItem = (productId: string, updater: (prev: CartDraftItem) => CartDraftItem) => {
     setCart((prev) =>
       prev.map((item) => (item.product.id === productId ? updater(item) : item))
@@ -290,14 +304,14 @@ export const PosPage: React.FC = () => {
   };
 
   return (
-    <div className="p-3 sm:p-5 max-w-6xl mx-auto">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <div className={`p-3 sm:p-5 max-w-6xl mx-auto ${cart.length > 0 ? 'pb-20 lg:pb-5' : ''}`}>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Right Column (7 cols on Desktop): Instant Search, Camera Scan & Drug Touch Grid */}
-        <div className="lg:col-span-7 space-y-3">
+        <div className="lg:col-span-7 space-y-3.5">
           {/* Top Search + Camera Scan + History Button */}
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-5 h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="flex gap-1.5 sm:gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -316,14 +330,16 @@ export const PosPage: React.FC = () => {
                     }
                   }
                 }}
-                placeholder="ابحث باسم الدواء، المادة الفعالة، أو الباركود (F2)..."
-                className="w-full pr-11 pl-9 py-3.5 rounded-2xl bg-white border border-slate-300 shadow-sm text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-600"
+                placeholder="ابحث باسم الدواء، المادة الفعالة، أو الباركود..."
+                aria-label="البحث عن دواء أو باركود"
+                className="w-full min-h-[46px] pr-10 pl-9 py-2.5 rounded-xl bg-white border border-slate-300 shadow-ps-card text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="مسح البحث"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -333,37 +349,40 @@ export const PosPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
-              className="px-4 py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 active:scale-95 text-white font-bold text-sm shadow-sm flex items-center gap-1.5 shrink-0"
+              className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
               title="مسح الباركود بكاميرا الموبايل"
+              aria-label="مسح الباركود بالكاميرا"
             >
-              <Camera className="w-5 h-5" />
+              <Camera className="w-5 h-5 shrink-0" />
               <span className="hidden sm:inline">باركود</span>
             </button>
 
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="px-3.5 py-3.5 rounded-2xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-sm shadow-sm flex items-center gap-1.5 shrink-0"
+              className="ps-btn-secondary min-h-[46px] px-3 sm:px-3.5 shrink-0"
               title="سجل الفواتير والمرتجعات"
+              aria-label="سجل الفواتير والمرتجعات"
             >
-              <History className="w-5 h-5" />
+              <History className="w-5 h-5 shrink-0 text-slate-600" />
               <span className="hidden sm:inline">المرتجعات</span>
             </button>
           </div>
 
           {/* Last Sale Quick Feedback Strip */}
           {lastCompletedSale && cart.length === 0 && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 font-bold text-emerald-900">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-extrabold text-emerald-950 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  آخر فاتورة: {lastCompletedSale.receiptNumber} • {lastCompletedSale.totalAmount} ج.م
+                <span className="truncate ps-num">
+                  آخر فاتورة: <span className="ps-code">{lastCompletedSale.receiptNumber}</span> •{' '}
+                  {lastCompletedSale.totalAmount} ج.م
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setLastCompletedSale(null)}
-                className="text-emerald-700 hover:underline font-bold"
+                className="text-emerald-800 hover:underline font-extrabold shrink-0"
               >
                 إخفاء
               </button>
@@ -386,57 +405,64 @@ export const PosPage: React.FC = () => {
                   key={product.id}
                   type="button"
                   onClick={() => addProductToCart(product)}
-                  className={`text-right p-3.5 rounded-2xl border transition-all active:scale-[0.99] flex flex-col justify-between gap-2 ${
+                  className={`text-right p-3.5 rounded-xl border transition-all duration-150 active:scale-[0.99] flex flex-col justify-between gap-2.5 ${
                     isOnlyExpired
-                      ? 'bg-red-50/70 border-red-200 opacity-90'
+                      ? 'bg-red-50/60 border-red-200'
                       : isOutOfStock
-                        ? 'bg-slate-100 border-slate-200 opacity-65'
+                        ? 'bg-slate-100/80 border-ps-border opacity-70'
                         : inCart
-                          ? 'bg-teal-50/70 border-teal-500 ring-1 ring-teal-500 shadow-sm'
-                          : 'bg-white border-slate-200 hover:border-teal-400 shadow-sm'
+                          ? 'bg-brand-50/90 border-brand-600 ring-1 ring-brand-600 shadow-ps-card'
+                          : 'bg-white border-ps-border hover:border-brand-500 shadow-ps-card'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2 w-full">
-                    <div className="min-w-0">
-                      <div className="font-extrabold text-sm text-slate-900 truncate">
-                        {product.name}
+                  <div className="flex items-start justify-between gap-2.5 w-full">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start gap-1.5">
+                        <span className="font-extrabold text-sm text-ps-navy leading-snug line-clamp-2">
+                          {product.name}
+                        </span>
+                        {inCart && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-brand-600 text-white text-[10px] font-extrabold shrink-0 ps-num">
+                            {inCart.unitQuantity} {getUnitLabelArabic(inCart.unitType)}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-ps-muted font-medium truncate mt-0.5">
                         {product.activeIngredient}
                       </div>
                     </div>
-                    <div className="text-left shrink-0">
-                      <div className="font-black text-base text-teal-800">
-                        {activeBoxPrice} <span className="text-[11px] font-bold">ج.م</span>
+
+                    <div className="text-left shrink-0 ps-num">
+                      <div className="font-black text-base text-brand-800 leading-tight">
+                        {activeBoxPrice}{' '}
+                        <span className="text-[11px] font-bold text-slate-500">ج.م</span>
                       </div>
                       {product.allowStripSale && product.stripsPerBox > 1 && (
-                        <div className="text-[10px] text-slate-500 font-semibold">
+                        <div className="text-[11px] text-slate-500 font-bold mt-0.5">
                           الشريط: {getUnitPriceFromBoxPrice(product, activeBoxPrice, 'STRIP')} ج
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100 w-full">
+                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100 w-full flex-wrap">
                     {isOnlyExpired ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-100 text-red-800 text-[11px] font-extrabold">
-                        <Ban className="w-3 h-3" />
-                        منتهي الصلاحية (محظور)
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-900 border border-red-200 text-[11px] font-extrabold">
+                        <Ban className="w-3 h-3 shrink-0" />
+                        <span>منتهي الصلاحية (محظور)</span>
                       </span>
+                    ) : isOutOfStock ? (
+                      <span className="text-xs font-bold text-slate-400">غير متوفر بالمخزن</span>
                     ) : (
-                      <span
-                        className={`text-xs font-bold ${
-                          isOutOfStock ? 'text-slate-400' : 'text-slate-700'
-                        }`}
-                      >
-                        {formatStockArabic(product, inspection.totalSellableBaseUnits)}
+                      <span className="text-xs font-bold text-slate-700 ps-num">
+                        المتاح: {formatStockArabic(product, inspection.totalSellableBaseUnits)}
                       </span>
                     )}
 
                     {inspection.hasMultiplePrices && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                        <AlertTriangle className="w-3 h-3" />
-                        تسعيرتان ({inspection.distinctSalePrices.join(' / ')} ج)
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-200 text-[10px] font-extrabold ps-num">
+                        <AlertTriangle className="w-3 h-3 shrink-0 text-amber-700" />
+                        <span>تسعيرتان ({inspection.distinctSalePrices.join(' / ')} ج)</span>
                       </span>
                     )}
                   </div>
@@ -445,20 +471,31 @@ export const PosPage: React.FC = () => {
             })}
 
             {filteredProducts.length === 0 && (
-              <div className="sm:col-span-2 bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-                لا يوجد صنف مطابق للبحث «{searchQuery}». يمكنك إضافته فوراً من تبويب المخزن.
+              <div className="sm:col-span-2 ps-card p-8 text-center space-y-1.5">
+                <div className="text-sm font-extrabold text-ps-navy">
+                  لا يوجد صنف مطابق للبحث «{searchQuery}»
+                </div>
+                <p className="text-xs text-ps-muted font-medium">
+                  يمكنك إضافته فوراً بالاسم والباركود من تبويب «المخزون والجرد».
+                </p>
               </div>
             )}
           </div>
         </div>
 
         {/* Left Column (5 cols on Desktop): Active Sale Invoice & 1-Tap Checkout */}
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-md overflow-hidden sticky top-20">
-          <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div
+          ref={invoiceSectionRef}
+          id="active-pos-invoice"
+          className="lg:col-span-5 bg-white rounded-2xl border border-ps-border shadow-ps-elevated overflow-hidden lg:sticky lg:top-20"
+        >
+          {/* Invoice Header */}
+          <div className="px-4 py-3.5 bg-ps-dark text-white flex items-center justify-between">
             <div className="font-extrabold text-sm flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-brand-400 shrink-0" />
               <span>فاتورة البيع الحالية</span>
               {cart.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-teal-500 text-slate-950 text-xs font-black">
+                <span className="px-2 py-0.5 rounded-full bg-brand-600 text-white text-xs font-extrabold ps-num">
                   {cart.length}
                 </span>
               )}
@@ -470,7 +507,7 @@ export const PosPage: React.FC = () => {
                   setCart([]);
                   setInvoiceDiscount(0);
                 }}
-                className="text-xs text-red-300 hover:text-red-200 font-bold flex items-center gap-1"
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-red-500/20 text-xs text-red-300 hover:text-red-200 font-bold flex items-center gap-1 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>تفريغ</span>
@@ -479,14 +516,17 @@ export const PosPage: React.FC = () => {
           </div>
 
           {/* Cart Items */}
-          <div className="divide-y divide-slate-100 max-h-[52vh] overflow-y-auto">
+          <div className="divide-y divide-slate-100 max-h-[54vh] overflow-y-auto">
             {evaluatedCart.length === 0 ? (
               <div className="p-8 text-center space-y-2">
-                <p className="text-sm font-bold text-slate-500">
-                  اضغط على أي دواء أو امسح الباركود لبدء البيع فوراً
+                <div className="w-11 h-11 rounded-xl bg-ps-recessed border border-ps-border text-slate-400 flex items-center justify-center mx-auto">
+                  <Receipt className="w-5 h-5" />
+                </div>
+                <p className="text-sm font-extrabold text-slate-700">
+                  اضغط على أي دواء أو امسح الباركود لبدء البيع
                 </p>
-                <p className="text-xs text-slate-400">
-                  الصرف يتم تلقائياً من التشغيلة الأقرب انتهاءً (FEFO) مع دعم تجزئة الشريط والقرص بلمسة واحدة
+                <p className="text-xs text-ps-muted leading-relaxed max-w-xs mx-auto">
+                  الصرف يتم تلقائياً من التشغيلة الأقرب انتهاءً (FEFO) مع دعم تجزئة الشريط والقرص بلمسة واحدة.
                 </p>
               </div>
             ) : (
@@ -500,23 +540,27 @@ export const PosPage: React.FC = () => {
                   item.product.defaultBoxSalePrice;
 
                 return (
-                  <div key={item.product.id} className="p-3.5 space-y-2.5">
+                  <div key={item.product.id} className="p-3.5 space-y-2.5 bg-white">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-extrabold text-sm text-slate-900">
+                        <div className="font-extrabold text-sm text-ps-navy leading-snug">
                           {item.product.name}
                         </div>
                         {fefo && (
-                          <div className="text-[11px] text-slate-500 font-medium">
-                            تشغيلة FEFO: {fefo.allocations.map((a) => a.batchNumber).join(' + ')} (صلاحية{' '}
-                            {fefo.allocations[0]?.expiryDate.slice(0, 7)})
+                          <div className="text-[11px] text-ps-muted font-semibold mt-0.5 ps-num">
+                            تشغيلة FEFO:{' '}
+                            <span className="ps-code text-slate-700">
+                              {fefo.allocations.map((a) => a.batchNumber).join(' + ')}
+                            </span>{' '}
+                            • صلاحية{' '}
+                            <span className="ps-code">{fefo.allocations[0]?.expiryDate.slice(0, 7)}</span>
                           </div>
                         )}
                       </div>
                       <button
                         type="button"
                         onClick={() => removeCartItem(item.product.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                        className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
                         aria-label="حذف الصنف"
                       >
                         <X className="w-4 h-4" />
@@ -525,7 +569,7 @@ export const PosPage: React.FC = () => {
 
                     {/* 1-Tap Unit Fractioning Pills (علبة / شريط / قرص) */}
                     {units.length > 1 && (
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {units.map((u) => {
                           const uPrice = getUnitPriceFromBoxPrice(
                             item.product,
@@ -544,10 +588,10 @@ export const PosPage: React.FC = () => {
                                   unitQuantity: 1,
                                 }))
                               }
-                              className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-bold border transition-all ${
+                              className={`flex-1 min-w-[82px] min-h-[36px] py-1.5 px-2 rounded-lg text-xs font-extrabold border transition-colors ps-num ${
                                 selected
-                                  ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                  ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                                  : 'bg-ps-recessed text-slate-700 border-ps-border hover:bg-slate-100'
                               }`}
                             >
                               {u.label} ({uPrice} ج)
@@ -559,9 +603,9 @@ export const PosPage: React.FC = () => {
 
                     {/* Multi-Price Shelf Selector ("أزمة التسعيرتين") */}
                     {inspection.hasMultiplePrices && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-2 space-y-1.5">
-                        <div className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-1.5">
+                        <div className="text-[11px] font-extrabold text-amber-950 flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                           <span>يوجد تسعيرتان على الرف — اختر السعر المكتوب على العلبة:</span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -579,10 +623,10 @@ export const PosPage: React.FC = () => {
                                     preferredBatchId: b.id,
                                   }))
                                 }
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ps-num ${
                                   isSelected
                                     ? 'bg-amber-600 text-white border-amber-700'
-                                    : 'bg-white text-amber-950 border-amber-300'
+                                    : 'bg-white text-amber-950 border-amber-300 hover:bg-amber-100/60'
                                 }`}
                               >
                                 {b.salePricePerBox} ج.م ({b.batchNumber} •{' '}
@@ -595,14 +639,14 @@ export const PosPage: React.FC = () => {
                     )}
 
                     {error && (
-                      <div className="text-xs font-bold text-red-600 bg-red-50 px-2.5 py-1.5 rounded-xl">
+                      <div className="text-xs font-extrabold text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
                         {error}
                       </div>
                     )}
 
                     {/* Quantity Stepper + Line Total */}
                     <div className="flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -611,11 +655,12 @@ export const PosPage: React.FC = () => {
                               unitQuantity: Math.max(1, prev.unitQuantity - 1),
                             }))
                           }
-                          className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 font-bold active:scale-95"
+                          aria-label="إنقاص الكمية"
+                          className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-ps-navy font-bold active:scale-95 transition-transform"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="min-w-[3.5rem] text-center font-black text-base text-slate-900">
+                        <span className="min-w-[4.25rem] text-center font-black text-base text-ps-navy ps-num">
                           {item.unitQuantity}{' '}
                           <span className="text-xs font-bold text-slate-500">
                             {getUnitLabelArabic(item.unitType)}
@@ -629,14 +674,15 @@ export const PosPage: React.FC = () => {
                               unitQuantity: prev.unitQuantity + 1,
                             }))
                           }
-                          className="w-9 h-9 rounded-xl bg-teal-100 hover:bg-teal-200 flex items-center justify-center text-teal-900 font-bold active:scale-95"
+                          aria-label="زيادة الكمية"
+                          className="w-10 h-10 rounded-xl bg-brand-100 hover:bg-brand-200 flex items-center justify-center text-brand-900 font-bold active:scale-95 transition-transform"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <div className="text-left">
-                        <div className="font-black text-base text-slate-900">{lineNet} ج.م</div>
+                      <div className="text-left ps-num">
+                        <div className="font-black text-base text-ps-navy">{lineNet} ج.م</div>
                       </div>
                     </div>
                   </div>
@@ -647,50 +693,53 @@ export const PosPage: React.FC = () => {
 
           {/* Instant Thumb Checkout Footer */}
           {cart.length > 0 && (
-            <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+            <div className="p-4 bg-ps-recessed border-t border-ps-border space-y-3">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-600">خصم على الفاتورة (ج.م):</span>
+                <label htmlFor="pos-invoice-discount" className="font-extrabold text-slate-600">
+                  خصم على الفاتورة (ج.م):
+                </label>
                 <input
+                  id="pos-invoice-discount"
                   type="number"
                   min={0}
                   step="0.5"
                   value={invoiceDiscount || ''}
                   onChange={(e) => setInvoiceDiscount(Math.max(0, Number(e.target.value || 0)))}
                   placeholder="0"
-                  className="w-24 px-2.5 py-1.5 rounded-xl border border-slate-300 text-center font-bold text-sm bg-white"
+                  className="w-24 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 text-center font-extrabold text-sm bg-white focus:outline-none focus:border-brand-600 ps-num"
                 />
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-baseline justify-between pt-0.5">
                 <span className="text-sm font-extrabold text-slate-700">الإجمالي المطلوب:</span>
-                <span className="text-2xl font-black text-teal-800">{cartNetTotal} ج.م</span>
+                <span className="text-2xl font-black text-brand-800 ps-num">
+                  {cartNetTotal} <span className="text-sm font-extrabold">ج.م</span>
+                </span>
               </div>
 
-              <div className="grid grid-cols-12 gap-2">
-                {/* 1-Tap Instant Cash Sale (80% of pharmacy transactions!) */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                {/* 1-Tap Instant Cash Sale */}
                 <button
                   type="button"
-                  disabled={evaluatedCart.some((x) => Boolean(x.error))}
-                  onClick={() =>
-                    void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])
-                  }
-                  className="col-span-8 py-3.5 px-4 rounded-2xl bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white font-black text-sm sm:text-base shadow-lg shadow-teal-700/25 flex items-center justify-center gap-2 disabled:opacity-50"
+                  disabled={hasCartErrors}
+                  onClick={() => void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])}
+                  className="sm:col-span-8 min-h-[48px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 ps-num"
                 >
-                  <Banknote className="w-5 h-5" />
+                  <Banknote className="w-5 h-5 shrink-0" />
                   <span>تحصيل نقدي ({cartNetTotal} ج)</span>
                 </button>
 
                 {/* InstaPay / Wallet / Visa / Split Payment */}
                 <button
                   type="button"
-                  disabled={evaluatedCart.some((x) => Boolean(x.error))}
+                  disabled={hasCartErrors}
                   onClick={() => {
                     setCashPart(String(Math.floor(cartNetTotal / 2)));
                     setPaymentModalOpen(true);
                   }}
-                  className="col-span-4 py-3.5 px-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex flex-col items-center justify-center leading-tight disabled:opacity-50"
+                  className="sm:col-span-4 min-h-[48px] py-2.5 px-3 rounded-xl bg-ps-dark hover:bg-ps-navy text-white font-extrabold text-xs flex sm:flex-col items-center justify-center gap-1.5 sm:gap-0.5 leading-tight transition-colors disabled:opacity-50"
                 >
-                  <SplitSquareVertical className="w-4 h-4 mb-0.5 text-teal-300" />
+                  <SplitSquareVertical className="w-4 h-4 text-brand-400 shrink-0" />
                   <span>إنستاباي / تقسيم</span>
                 </button>
               </div>
@@ -698,6 +747,42 @@ export const PosPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Mobile Floating Thumb Checkout Strip (visible only on <lg when cart has items) */}
+      {cart.length > 0 && (
+        <div className="lg:hidden fixed bottom-[64px] inset-x-2.5 z-20 bg-ps-dark text-white rounded-xl px-3 py-2.5 shadow-ps-elevated border border-slate-800 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="flex items-center gap-2 min-w-0 text-right"
+          >
+            <span className="px-2 py-0.5 rounded-md bg-brand-600 text-white text-xs font-black ps-num shrink-0">
+              {cart.length}
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white ps-num truncate">
+                الإجمالي: {cartNetTotal} ج.م
+              </div>
+              <div className="text-[10px] text-brand-300 font-bold inline-flex items-center gap-0.5">
+                <span>مراجعة وتجزئة الأصناف</span>
+                <ChevronDown className="w-3 h-3" />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={hasCartErrors}
+            onClick={() => void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0 disabled:opacity-50 ps-num"
+          >
+            <Banknote className="w-4 h-4 shrink-0" />
+            <span>تحصيل نقدي</span>
+          </button>
+        </div>
+      )}
 
       {/* Camera Barcode Modal */}
       <CameraScannerModal
@@ -708,27 +793,33 @@ export const PosPage: React.FC = () => {
 
       {/* InstaPay / Wallet / Card & Split Payment Drawer */}
       {paymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base text-slate-900">
-                دفع إلكتروني أو تقسيم الدفع ({cartNetTotal} ج.م)
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="payment-modal-title"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
+              <h3 id="payment-modal-title" className="font-extrabold text-base text-ps-navy ps-num">
+                دفع إلكتروني أو تقسيم ({cartNetTotal} ج.م)
               </h3>
               <button
                 type="button"
                 onClick={() => setPaymentModalOpen(false)}
-                className="p-1.5 rounded-full bg-slate-100 text-slate-600"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl text-xs font-bold">
+            <div className="grid grid-cols-2 bg-slate-100 border border-ps-border p-1 rounded-xl text-xs font-extrabold">
               <button
                 type="button"
                 onClick={() => setIsSplitMode(false)}
-                className={`py-2.5 rounded-xl ${
-                  !isSplitMode ? 'bg-teal-700 text-white shadow' : 'text-slate-600'
+                className={`min-h-[38px] py-2 rounded-lg transition-colors ${
+                  !isSplitMode ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-600'
                 }`}
               >
                 وسيلة دفع واحدة
@@ -736,8 +827,8 @@ export const PosPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsSplitMode(true)}
-                className={`py-2.5 rounded-xl ${
-                  isSplitMode ? 'bg-teal-700 text-white shadow' : 'text-slate-600'
+                className={`min-h-[38px] py-2 rounded-lg transition-colors ${
+                  isSplitMode ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-600'
                 }`}
               >
                 تقسيم (نقدي + إلكتروني)
@@ -745,7 +836,7 @@ export const PosPage: React.FC = () => {
             </div>
 
             {!isSplitMode ? (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
@@ -758,10 +849,10 @@ export const PosPage: React.FC = () => {
                       key={m.id}
                       type="button"
                       onClick={() => setPrimaryMethod(m.id)}
-                      className={`py-3 px-2 rounded-2xl border text-xs font-extrabold flex flex-col items-center gap-1 ${
+                      className={`min-h-[58px] py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center justify-center gap-1 transition-colors ${
                         primaryMethod === m.id
-                          ? 'border-teal-600 bg-teal-50 text-teal-900'
-                          : 'border-slate-200 text-slate-700'
+                          ? 'border-brand-600 bg-brand-50 text-brand-900'
+                          : 'border-ps-border bg-white text-slate-700 hover:bg-ps-recessed'
                       }`}
                     >
                       <CreditCard className="w-4 h-4" />
@@ -774,30 +865,34 @@ export const PosPage: React.FC = () => {
                   onClick={() =>
                     void executeCheckout([{ method: primaryMethod, amount: cartNetTotal }])
                   }
-                  className="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-black text-sm shadow-lg"
+                  className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
                 >
                   تأكيد التحصيل ({cartNetTotal} ج.م - {primaryMethod})
                 </button>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label
+                    htmlFor="split-cash-part"
+                    className="block text-xs font-extrabold text-slate-700 mb-1"
+                  >
                     المبلغ المدفوع نقداً (كاش):
                   </label>
                   <input
+                    id="split-cash-part"
                     type="number"
                     min={0}
                     max={cartNetTotal}
                     step="0.5"
                     value={cashPart}
                     onChange={(e) => setCashPart(e.target.value)}
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 font-black text-base text-center"
+                    className="ps-input font-black text-base text-center ps-num"
                   />
                 </div>
-                <div className="flex items-center justify-between text-xs font-bold bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  <span>المتبقي إلكترونياً:</span>
-                  <span className="text-base font-black text-teal-800">
+                <div className="flex items-center justify-between text-xs font-extrabold bg-ps-recessed p-3 rounded-xl border border-ps-border">
+                  <span className="text-slate-600">المتبقي إلكترونياً:</span>
+                  <span className="text-base font-black text-brand-800 ps-num">
                     {roundMoney(Math.max(0, cartNetTotal - Number(cashPart || 0)))} ج.م
                   </span>
                 </div>
@@ -813,10 +908,10 @@ export const PosPage: React.FC = () => {
                       key={m.id}
                       type="button"
                       onClick={() => setSecondMethod(m.id)}
-                      className={`py-2.5 rounded-xl border text-xs font-bold ${
+                      className={`min-h-[42px] py-2 rounded-xl border text-xs font-extrabold transition-colors ${
                         secondMethod === m.id
-                          ? 'border-teal-600 bg-teal-50 text-teal-900'
-                          : 'border-slate-200 text-slate-700'
+                          ? 'border-brand-600 bg-brand-50 text-brand-900'
+                          : 'border-ps-border bg-white text-slate-700 hover:bg-ps-recessed'
                       }`}
                     >
                       {m.label}
@@ -835,7 +930,7 @@ export const PosPage: React.FC = () => {
                     if (remVal > 0) splits.push({ method: secondMethod, amount: remVal });
                     void executeCheckout(splits);
                   }}
-                  className="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-black text-sm shadow-lg"
+                  className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
                 >
                   إتمام البيع المقسّم ({cartNetTotal} ج.م)
                 </button>
@@ -847,33 +942,46 @@ export const PosPage: React.FC = () => {
 
       {/* Recent Sales & 1-Tap Customer Return Drawer */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[85vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="font-extrabold text-base text-slate-900">
-                آخر المبيعات ومرتجعات العملاء
-              </h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recent-sales-title"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[88vh] flex flex-col">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-ps-border flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center">
+                  <History className="w-4 h-4" />
+                </div>
+                <h3 id="recent-sales-title" className="font-extrabold text-base text-ps-navy">
+                  آخر المبيعات ومرتجعات العملاء
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="p-1.5 rounded-full bg-slate-100 text-slate-600"
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto divide-y divide-slate-100 space-y-3">
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100 space-y-3 safe-sheet-bottom sm:pb-4">
               {recentSales.length === 0 ? (
-                <p className="text-center text-sm text-slate-500 py-8">لا توجد مبيعات مسجلة بعد.</p>
+                <p className="text-center text-sm font-semibold text-ps-muted py-10">
+                  لا توجد مبيعات مسجلة بعد.
+                </p>
               ) : (
                 recentSales.map((sale) => (
                   <div key={sale.id} className="pt-3 first:pt-0 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="font-black text-sm text-slate-900">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="ps-code font-bold text-sm text-ps-navy bg-slate-100 px-2 py-0.5 rounded-md">
                           {sale.receiptNumber}
                         </span>
-                        <span className="text-xs text-slate-500 mr-2">
+                        <span className="text-xs text-ps-muted font-semibold">
                           {new Date(sale.createdAt).toLocaleTimeString('ar-EG', {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -881,32 +989,33 @@ export const PosPage: React.FC = () => {
                           • {sale.createdByUserName}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-black text-sm text-teal-800">
+                      <div className="flex items-center gap-2 ps-num">
+                        <span className="font-black text-sm text-brand-800">
                           {sale.totalAmount} ج.م
                         </span>
                         {sale.status !== 'COMPLETED' && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-red-100 text-red-900 border border-red-200">
                             {sale.status === 'RETURNED' ? 'مرتجع' : 'ملغاة'}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="text-xs text-slate-600">
+                    <div className="text-xs text-slate-600 font-medium leading-relaxed">
                       {sale.items
                         .map(
-                          (i) => `${i.productName} (${i.unitQuantity} ${getUnitLabelArabic(i.unitType)})`
+                          (i) =>
+                            `${i.productName} (${i.unitQuantity} ${getUnitLabelArabic(i.unitType)})`
                         )
                         .join(' ، ')}
                     </div>
 
                     {sale.status === 'COMPLETED' && (
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
-                          className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold flex items-center gap-1"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>مرتجع عميل</span>
@@ -915,7 +1024,7 @@ export const PosPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleReturnOrVoid(sale.id, 'VOID')}
-                            className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold transition-colors"
                           >
                             إلغاء نهائي (للمالك)
                           </button>
