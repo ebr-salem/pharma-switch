@@ -1,0 +1,17 @@
+{
+  "name": "pharma-pwa-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile-First & Offline-First Pharmacy Management PWA (Clean Architecture)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:domain": "npm --workspace=@pharma/shared-domain run build",
+    "build:api": "npm --workspace=@pharma/api run build",
+    "build:web": "npm --workspace=@pharma/web run build",
+    "build": "npm run build:domain && npm run build:api && npm run build:web",
+    "test": "npm --workspace=@pharma/shared-domain run test"
+  }
+}
