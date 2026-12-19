@@ -37,7 +37,9 @@ import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
 import { CameraScannerModal } from '../components/CameraScannerModal';
 import { SmartMedicineLookupBar } from '../components/SmartMedicineLookupBar';
+import { BidiText } from '../components/BidiText';
 import { useApp } from '../context/AppContext';
+import { formatMoney, formatStockForLocale, t } from '../i18n/teamTranslations';
 
 type FilterMode = 'ALL' | 'LOW_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'MULTI_PRICE';
 
@@ -48,7 +50,9 @@ function defaultOneYearAheadIso(): string {
 }
 
 export const InventoryPage: React.FC = () => {
-  const { activePharmacy, activeUser, setActiveTab, showToast } = useApp();
+  const { activePharmacy, activeUser, setActiveTab, showToast, locale } = useApp();
+  const currencyLabel = t(locale, 'ج.م', 'EGP');
+  const currencyShort = t(locale, 'ج', 'EGP');
   const canEditCatalog = activeUser ? hasPermission(activeUser, 'CATALOG_EDIT') : false;
   const canAdjustInventory = activeUser ? hasPermission(activeUser, 'INVENTORY_ADJUST') : false;
   const canAddStock = activeUser
@@ -452,23 +456,27 @@ export const InventoryPage: React.FC = () => {
 
   return (
     <div className="p-3 sm:p-5 max-w-6xl mx-auto space-y-4">
-      {/* Top Search & Action Bar — Responsive from 320px to 1440px */}
+      {/* Top Search & Action Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-ps-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث في المخزن بالاسم (عربي/إنجليزي) أو المادة الفعالة أو الباركود..."
-            className="w-full min-h-[44px] pr-10 pl-9 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal shadow-ps-card focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+            placeholder={t(
+              locale,
+              'بحث في المخزن بالاسم (عربي/إنجليزي) أو المادة الفعالة أو الباركود...',
+              'Search inventory by name, active ingredient, or barcode...'
+            )}
+            className="w-full min-h-[44px] ps-10 pe-9 py-2.5 rounded-lg bg-white border border-ps-strong text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal shadow-ps-card focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              aria-label="مسح البحث"
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700"
+              aria-label={t(locale, 'مسح البحث', 'Clear search')}
+              className="absolute end-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy"
             >
               <X className="w-4 h-4" />
             </button>
@@ -482,7 +490,7 @@ export const InventoryPage: React.FC = () => {
             className="ps-btn-navy text-xs sm:text-sm px-3.5"
           >
             <Camera className="w-4 h-4 shrink-0" />
-            <span>بحث بباركود</span>
+            <span>{t(locale, 'بحث بباركود', 'Scan Barcode')}</span>
           </button>
           {canEditCatalog && (
             <button
@@ -491,21 +499,21 @@ export const InventoryPage: React.FC = () => {
               className="ps-btn-primary text-xs sm:text-sm px-4"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>صنف جديد</span>
+              <span>{t(locale, 'صنف جديد', 'New Medicine')}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Quick Filter Pills with Live Counts */}
-      <div className="flex sm:flex-wrap gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar pb-1">
+      {/* Quick Filter Dosage Tabs with Live Counts */}
+      <div className="ps-card p-1.5 flex sm:flex-wrap gap-1 overflow-x-auto sm:overflow-visible no-scrollbar">
         {(
           [
-            { id: 'ALL', label: 'كل الأصناف', count: filterCounts.ALL },
-            { id: 'LOW_STOCK', label: 'نواقص قاربت النفاد', count: filterCounts.LOW_STOCK },
-            { id: 'NEAR_EXPIRY', label: 'قرب انتهاء الصلاحية', count: filterCounts.NEAR_EXPIRY },
-            { id: 'EXPIRED', label: 'منتهي الصلاحية (معزول)', count: filterCounts.EXPIRED },
-            { id: 'MULTI_PRICE', label: 'تسعيرتان على الرف', count: filterCounts.MULTI_PRICE },
+            { id: 'ALL', label: t(locale, 'كل الأصناف', 'All Items'), count: filterCounts.ALL },
+            { id: 'LOW_STOCK', label: t(locale, 'نواقص قاربت النفاد', 'Low Stock'), count: filterCounts.LOW_STOCK },
+            { id: 'NEAR_EXPIRY', label: t(locale, 'قرب انتهاء الصلاحية', 'Near Expiry'), count: filterCounts.NEAR_EXPIRY },
+            { id: 'EXPIRED', label: t(locale, 'منتهي الصلاحية', 'Expired'), count: filterCounts.EXPIRED },
+            { id: 'MULTI_PRICE', label: t(locale, 'تسعيرتان على الرف', 'Dual Price'), count: filterCounts.MULTI_PRICE },
           ] as { id: FilterMode; label: string; count: number }[]
         ).map((f) => {
           const active = filterMode === f.id;
@@ -514,16 +522,16 @@ export const InventoryPage: React.FC = () => {
               key={f.id}
               type="button"
               onClick={() => setFilterMode(f.id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border transition-colors inline-flex items-center gap-1.5 ps-num ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ps-num ${
                 active
-                  ? 'bg-ps-dark text-white border-ps-dark shadow-sm'
-                  : 'bg-white text-slate-700 border-ps-border hover:bg-ps-recessed'
+                  ? 'bg-ps-dark text-white'
+                  : 'bg-white text-ps-muted hover:text-ps-navy hover:bg-ps-recessed'
               }`}
             >
               <span>{f.label}</span>
               <span
-                className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
-                  active ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'
+                className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                  active ? 'bg-brand-600 text-white' : 'bg-ps-recessed text-ps-navy border border-ps-border'
                 }`}
               >
                 {f.count}
@@ -539,57 +547,68 @@ export const InventoryPage: React.FC = () => {
           <div className="ps-card p-10 text-center space-y-2">
             <Boxes className="w-7 h-7 text-slate-400 mx-auto" />
             <div className="text-sm font-extrabold text-ps-navy">
-              لا توجد أصناف مطابقة للفلتر أو البحث الحالي
+              {t(locale, 'لا توجد أصناف مطابقة للفلتر أو البحث الحالي', 'No items match this filter or search')}
             </div>
             <p className="text-xs text-ps-muted">
-              جرّب تغيير الفلتر بالأعلى أو أضف صنفاً جديداً للمخزن.
+              {t(
+                locale,
+                'جرّب تغيير الفلتر بالأعلى أو أضف صنفاً جديداً للمخزن.',
+                'Try another filter above or add a new medicine.'
+              )}
             </p>
           </div>
         ) : (
           rows.map(({ product, inspection, isLowStock }) => (
-            <div key={product.id} className="ps-card p-4 space-y-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1 min-w-0">
+            <div key={product.id} className="ps-card overflow-hidden">
+              <div className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-extrabold text-base text-ps-navy leading-snug">
-                      {product.name}
+                      <BidiText text={product.name} />
                     </h3>
                     {isLowStock && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-200 text-[11px] font-extrabold ps-num">
-                        ناقص (حد الطلب {product.reorderLevelBoxes} علب)
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-extrabold ps-num">
+                        {t(locale, `ناقص (حد ${product.reorderLevelBoxes})`, `Low (min ${product.reorderLevelBoxes})`)}
                       </span>
                     )}
                     {inspection.hasMultiplePrices && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-950 border border-amber-300 text-[11px] font-extrabold ps-num">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-950 border border-amber-300 text-[11px] font-extrabold ps-num">
                         <AlertTriangle className="w-3 h-3 text-amber-700 shrink-0" />
-                        <span>تسعيرتان: {inspection.distinctSalePrices.join(' / ')} ج</span>
+                        <span>
+                          {t(locale, 'تسعيرتان:', 'Dual price:')} {inspection.distinctSalePrices.join(' / ')} {currencyShort}
+                        </span>
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-ps-muted font-medium leading-relaxed">
-                    {product.activeIngredient || 'بدون مادة فعالة'}
-                    {product.manufacturer ? ` • ${product.manufacturer}` : ''} • باركود:{' '}
-                    <span className="ps-code text-slate-700">{product.barcode || '—'}</span> •
-                    العلبة = {product.stripsPerBox} شريط × {product.piecesPerStrip} قرص
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ps-muted font-medium">
+                    <span>{product.activeIngredient || t(locale, 'بدون مادة فعالة', 'No active ingredient')}</span>
+                    {product.manufacturer && <span>• {product.manufacturer}</span>}
+                    <span className="ps-stamp">{product.barcode || '—'}</span>
+                    <span className="ps-num">
+                      {product.stripsPerBox} {t(locale, 'شريط', 'strips')} × {product.piecesPerStrip}{' '}
+                      {t(locale, 'قرص', 'pcs')}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                  <div className="text-right sm:text-left ps-num ml-1">
-                    <div className="text-[11px] text-ps-muted font-bold">الرصيد الصالح للبيع</div>
+                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-ps-border shrink-0">
+                  <div className="text-start sm:text-end ps-num me-1">
+                    <div className="text-[11px] text-ps-muted font-bold">
+                      {t(locale, 'الرصيد الصالح للبيع', 'Sellable Stock')}
+                    </div>
                     <div className="text-sm sm:text-base font-black text-brand-800">
-                      {formatStockArabic(product, inspection.totalSellableBaseUnits)}
+                      {formatStockForLocale(product, inspection.totalSellableBaseUnits, locale)}
                     </div>
                   </div>
                   {canAddStock && (
                     <button
                       type="button"
                       onClick={() => openExistingProductStockEntry(product)}
-                      className="min-h-[38px] px-2.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand-900 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
-                      title="إضافة رصيد لهذا الصنف"
+                      className="min-h-[38px] px-2.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
+                      title={t(locale, 'إضافة رصيد لهذا الصنف', 'Add stock batch')}
                     >
-                      <PackagePlus className="w-3.5 h-3.5 text-brand-700" />
-                      <span>+ رصيد</span>
+                      <PackagePlus className="w-3.5 h-3.5" />
+                      <span>+ {t(locale, 'رصيد', 'Stock')}</span>
                     </button>
                   )}
                   {canEditCatalog && (
@@ -602,18 +621,18 @@ export const InventoryPage: React.FC = () => {
                         setPharmacistEditedFields(new Set());
                         setEditingProduct(product);
                       }}
-                      className="min-h-[38px] px-2.5 py-2 rounded-xl bg-ps-recessed hover:bg-slate-200/70 border border-ps-border text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                      title="تعديل بيانات الصنف"
+                      className="min-h-[38px] px-2.5 py-2 rounded-lg bg-white hover:bg-ps-recessed border border-ps-strong text-ps-navy text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                      title={t(locale, 'تعديل بيانات الصنف', 'Edit medicine')}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span className="sm:hidden">تعديل</span>
+                      <span className="sm:hidden">{t(locale, 'تعديل', 'Edit')}</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Active & Expired Batches Grid with 1-Tap Stocktaking */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100">
+              {/* Active & Expired Batches — Full-Width Structured Multi-Column Ledger Rows */}
+              <div className="bg-ps-recessed border-t border-ps-border divide-y divide-ps-border">
                 {[...inspection.sellableBatches, ...inspection.expiredBatches].map((b) => {
                   const days = daysUntilExpiry(b.expiryDate);
                   const expired = days < 0;
@@ -622,73 +641,88 @@ export const InventoryPage: React.FC = () => {
                   return (
                     <div
                       key={b.id}
-                      className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 text-xs ${
+                      className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
                         expired
-                          ? 'bg-red-50/80 border-red-200 text-red-950'
+                          ? 'bg-red-50 text-red-950'
                           : near
-                            ? 'bg-amber-50/80 border-amber-200 text-amber-950'
-                            : 'bg-ps-recessed border-ps-border text-ps-navy'
+                            ? 'bg-amber-50/80 text-amber-950'
+                            : 'bg-ps-recessed text-ps-navy'
                       }`}
                     >
-                      <div className="space-y-1 min-w-0 ps-num">
-                        <div className="font-extrabold flex items-center gap-1.5 flex-wrap">
-                          <span>
-                            تشغيلة <span className="ps-code">{b.batchNumber}</span>
+                      <div className="flex flex-wrap items-center gap-2 min-w-0 ps-num">
+                        <span className="ps-stamp bg-white">LOT {b.batchNumber}</span>
+                        <span className="ps-stamp bg-white">EXP {b.expiryDate}</span>
+                        {expired && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-950 border-2 border-red-700 px-2 py-0.5 rounded font-black">
+                            <Ban className="w-2.5 h-2.5 text-red-700" />
+                            <span>{t(locale, 'منتهي', 'Expired')}</span>
                           </span>
-                          {expired && (
-                            <span className="inline-flex items-center gap-1 text-[10px] bg-red-600 text-white px-1.5 py-0.5 rounded font-extrabold">
-                              <Ban className="w-2.5 h-2.5" />
-                              <span>منتهي</span>
-                            </span>
-                          )}
-                          {near && (
-                            <span className="inline-flex items-center gap-1 text-[10px] bg-amber-500 text-ps-dark px-1.5 py-0.5 rounded font-black">
-                              <AlertTriangle className="w-2.5 h-2.5" />
-                              <span>باقي {days} يوم</span>
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-600 font-semibold">
-                          صلاحية: <span className="ps-code">{b.expiryDate}</span> • بيع:{' '}
-                          <strong className="text-ps-navy">{b.salePricePerBox} ج</strong>
-                          {canSeeCost ? ` • تكلفة: ${b.netCostPerBox} ج` : ''}
-                        </div>
-                        <div className="font-black text-brand-900">
-                          الكمية: {formatStockArabic(product, b.quantityBaseUnits)}
-                        </div>
+                        )}
+                        {near && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-400 text-ps-dark px-2 py-0.5 rounded font-black">
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            <span>{t(locale, `باقي ${days} يوم`, `${days}d left`)}</span>
+                          </span>
+                        )}
                       </div>
 
-                      {canAdjustInventory && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const basePerBox = getBaseUnitsPerBox(product);
-                            const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
-                            const remStrips =
-                              product.stripsPerBox > 1
-                                ? Math.floor(
-                                    (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
-                                  )
-                                : 0;
-                            setAdjBoxes(String(boxes));
-                            setAdjStrips(String(remStrips));
-                            setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
-                            setAdjustTarget({ product, batch: b });
-                          }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-slate-300 text-ps-navy font-extrabold flex items-center gap-1.5 shrink-0 transition-colors"
-                        >
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          <span>جرد</span>
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-5 gap-y-2 ps-num shrink-0">
+                        <div className="flex items-center gap-4 text-[11px] font-semibold text-ps-muted">
+                          <span>
+                            {t(locale, 'بيع:', 'Sale:')}{' '}
+                            <strong className="text-ps-navy font-extrabold">
+                              {formatMoney(b.salePricePerBox, locale)} {currencyShort}
+                            </strong>
+                          </span>
+                          {canSeeCost && (
+                            <span>
+                              {t(locale, 'تكلفة:', 'Cost:')}{' '}
+                              <strong className="text-ps-navy font-bold">
+                                {formatMoney(b.netCostPerBox, locale)} {currencyShort}
+                              </strong>
+                            </span>
+                          )}
+                          <span className="font-black text-brand-800 text-xs">
+                            {formatStockForLocale(product, b.quantityBaseUnits, locale)}
+                          </span>
+                        </div>
+
+                        {canAdjustInventory && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const basePerBox = getBaseUnitsPerBox(product);
+                              const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
+                              const remStrips =
+                                product.stripsPerBox > 1
+                                  ? Math.floor(
+                                      (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
+                                    )
+                                  : 0;
+                              setAdjBoxes(String(boxes));
+                              setAdjStrips(String(remStrips));
+                              setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
+                              setAdjustTarget({ product, batch: b });
+                            }}
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-ps-strong text-ps-navy font-extrabold flex items-center gap-1.5 shrink-0 transition-colors"
+                          >
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                            <span>{t(locale, 'جرد', 'Count')}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
 
                 {inspection.sellableBatches.length === 0 &&
                   inspection.expiredBatches.length === 0 && (
-                    <div className="text-xs text-ps-muted font-medium py-1">
-                      لا توجد تشغيلات برصيد حالياً — اضغط «+ رصيد» أو أضف عبر «فواتير المشتريات».
+                    <div className="px-4 py-3 text-xs text-ps-muted font-medium">
+                      {t(
+                        locale,
+                        'لا توجد تشغيلات برصيد حالياً — اضغط «+ رصيد» أو أضف عبر «المشتريات».',
+                        'No active batches — click "+ Stock" or record a purchase invoice.'
+                      )}
                     </div>
                   )}
               </div>
@@ -725,26 +759,28 @@ export const InventoryPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-product-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3 id="edit-product-title" className="font-extrabold text-base text-ps-navy">
+          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[92vh] flex flex-col">
+            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+              <h3 id="edit-product-title" className="font-extrabold text-sm">
                 {recognizedExistingProduct
-                  ? 'إضافة رصيد لصنف مسجل بالصيدلية'
+                  ? t(locale, 'إضافة رصيد لصنف مسجل بالصيدلية', 'Add Stock to Existing Medicine')
                   : editingProduct.id
-                    ? 'تعديل بيانات الدواء'
-                    : 'إضافة دواء / صنف جديد'}
+                    ? t(locale, 'تعديل بيانات الدواء', 'Edit Medicine')
+                    : t(locale, 'إضافة دواء / صنف جديد', 'Add New Medicine')}
               </h3>
               <button
                 type="button"
                 onClick={closeProductModal}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
+            <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-4 overflow-y-auto">
 
             {/* Unified Instant Medicine Search at the beginning of the medicine entry experience */}
             {(!editingProduct.id || recognizedExistingProduct) && (
@@ -1168,10 +1204,11 @@ export const InventoryPage: React.FC = () => {
                 </div>
 
                 <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
-                  حفظ الصنف
+                  {t(locale, 'حفظ الصنف', 'Save Medicine')}
                 </button>
               </form>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -1192,28 +1229,27 @@ export const InventoryPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="stocktake-modal-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
             onSubmit={handleConfirmAdjustment}
-            className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
+            className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3
-                id="stocktake-modal-title"
-                className="font-extrabold text-base text-ps-navy truncate"
-              >
-                جرد وتسوية: {adjustTarget.product.name}
+            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 id="stocktake-modal-title" className="font-extrabold text-sm truncate">
+                {t(locale, 'جرد وتسوية:', 'Stocktake:')} {adjustTarget.product.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setAdjustTarget(null)}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0"
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+            <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-3.5">
 
             <div className="text-xs text-slate-600 bg-ps-recessed border border-ps-border rounded-xl p-2.5 ps-num">
               تشغيلة{' '}
@@ -1272,8 +1308,9 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             <button type="submit" className="ps-btn-primary w-full py-3 font-extrabold">
-              اعتماد الجرد الفعلي
+              {t(locale, 'اعتماد الجرد الفعلي', 'Save Stocktake')}
             </button>
+            </div>
           </form>
         </div>
       )}

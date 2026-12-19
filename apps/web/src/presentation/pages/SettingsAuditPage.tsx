@@ -366,73 +366,72 @@ export const SettingsAuditPage: React.FC = () => {
 
       {/* Immutable Audit Log (AUDIT_VIEW_ALL permission required) */}
       {canViewAudit && (
-        <div className="ps-card p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap pb-2.5 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-ps-border text-ps-navy flex items-center justify-center shrink-0">
-                <ScrollText className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-extrabold text-base text-ps-navy">
-                    {t(locale, 'سجل المراجعة والنشاط غير القابل للتعديل', 'Immutable Activity & Audit Log')}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-lg bg-ps-recessed border border-ps-border text-[11px] font-extrabold text-slate-600 ps-num">
-                    {t(
-                      locale,
-                      `عرض ${displayedAuditLogs.length} من أصل ${totalAuditLogs}`,
-                      `Showing ${displayedAuditLogs.length} of ${totalAuditLogs}`
-                    )}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ps-muted font-semibold mt-0.5">
-                  {t(
-                    locale,
-                    'توثيق كامل للمبيعات والأسعار والجرد وتغييرات الصلاحيات مع القيم قبل وبعد التعديل',
-                    'Read-only record of sales, prices, stock, and role/permission changes with before/after values'
-                  )}
-                </p>
-              </div>
+        <div className="ps-card overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0">
+              <ScrollText className="w-4 h-4 text-brand-400 shrink-0" />
+              <h3 className="font-extrabold text-sm truncate">
+                {t(locale, 'سجل المراجعة والنشاط غير القابل للتعديل', 'Immutable Activity & Audit Log')}
+              </h3>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={selectedMemberFilter}
-                onChange={(e) => setSelectedMemberFilter(e.target.value)}
-                className="ps-select text-xs min-h-[36px] py-1"
-              >
-                <option value="">{t(locale, 'كل المستخدمين', 'All actors')}</option>
-                <option value="system">{t(locale, 'عمليات النظام (System)', 'System')}</option>
-                {pharmacyUsers.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-
-              <div className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-xl text-[10px] font-extrabold">
-                {(
-                  [
-                    { id: 'ALL', ar: 'الكل', en: 'All' },
-                    { id: 'SALES', ar: 'مبيعات', en: 'Sales' },
-                    { id: 'INVENTORY', ar: 'مخزون', en: 'Stock' },
-                    { id: 'TEAM', ar: 'فريق', en: 'Team' },
-                  ] as { id: AuditCategory; ar: string; en: string }[]
-                ).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setAuditCategory(cat.id)}
-                    className={`px-2 py-1 rounded-lg transition-colors ${
-                      auditCategory === cat.id ? 'bg-ps-dark text-white' : 'text-slate-600'
-                    }`}
-                  >
-                    {locale === 'en' ? cat.en : cat.ar}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <span className="ps-stamp-dark shrink-0">
+              {t(
+                locale,
+                `عرض ${displayedAuditLogs.length} / ${totalAuditLogs}`,
+                `${displayedAuditLogs.length} / ${totalAuditLogs}`
+              )}
+            </span>
           </div>
+          <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+
+          <div className="p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
+              <p className="text-[11px] text-ps-muted font-semibold">
+                {t(
+                  locale,
+                  'توثيق كامل للمبيعات والأسعار والجرد وتغييرات الصلاحيات مع القيم قبل وبعد التعديل',
+                  'Read-only record of sales, prices, stock, and role/permission changes with before/after values'
+                )}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedMemberFilter}
+                  onChange={(e) => setSelectedMemberFilter(e.target.value)}
+                  className="ps-select text-xs min-h-[36px] py-1 sm:w-44"
+                >
+                  <option value="">{t(locale, 'كل المستخدمين', 'All actors')}</option>
+                  <option value="system">{t(locale, 'عمليات النظام (System)', 'System')}</option>
+                  {pharmacyUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-lg text-[10px] font-extrabold">
+                  {(
+                    [
+                      { id: 'ALL', ar: 'الكل', en: 'All' },
+                      { id: 'SALES', ar: 'مبيعات', en: 'Sales' },
+                      { id: 'INVENTORY', ar: 'مخزون', en: 'Stock' },
+                      { id: 'TEAM', ar: 'فريق', en: 'Team' },
+                    ] as { id: AuditCategory; ar: string; en: string }[]
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setAuditCategory(cat.id)}
+                      className={`px-2 py-1 rounded-md transition-colors ${
+                        auditCategory === cat.id ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                      }`}
+                    >
+                      {locale === 'en' ? cat.en : cat.ar}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end bg-ps-recessed border border-ps-border rounded-xl p-2.5">
             <div>
@@ -527,7 +526,7 @@ export const SettingsAuditPage: React.FC = () => {
                           {diff && (
                             <span
                               dir="ltr"
-                              className="ps-code px-1.5 py-0.5 rounded bg-brand-50 border border-brand-100 text-brand-900 text-[10px] font-bold"
+                              className="ps-stamp bg-brand-50 border-brand-200 text-brand-900"
                             >
                               {diff}
                             </span>
@@ -581,84 +580,82 @@ export const SettingsAuditPage: React.FC = () => {
               </button>
             </div>
           )}
+          </div>
         </div>
       )}
 
       {/* PWA Install, Manual Backup & Logout Card */}
-      <div className="ps-card p-4 sm:p-5 space-y-4">
-        <div className="flex items-start sm:items-center justify-between flex-wrap gap-3">
-          <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-              <FileJson className="w-4 h-4" />
-            </div>
-            <div className="space-y-0.5">
-              <h2 className="font-extrabold text-base text-ps-navy">
-                {t(locale, 'النسخ الاحتياطي وتثبيت التطبيق وتسجيل الخروج', 'Backup, App Install & Sign Out')}
-              </h2>
-              <p className="text-xs text-ps-muted font-medium leading-relaxed">
-                {t(
-                  locale,
-                  'يتم النسخ السحابي تلقائياً عند توفر الإنترنت، ويمكن للمخولين تصدير نسخة يدوية. استعادة النسخ متاحة لمالك الصيدلية فقط.',
-                  'Cloud sync runs automatically when online. Backup restore is restricted to the pharmacy Owner.'
-                )}
-              </p>
-            </div>
+      <div className="ps-card overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <FileJson className="w-4 h-4 text-brand-400 shrink-0" />
+            <h2 className="font-extrabold text-sm">
+              {t(locale, 'النسخ الاحتياطي وتثبيت التطبيق وتسجيل الخروج', 'Backup, App Install & Sign Out')}
+            </h2>
           </div>
-
           {canInstallPwa && (
             <button
               type="button"
               onClick={() => void installPwa()}
-              className="ps-btn-primary text-xs w-full sm:w-auto"
+              className="px-3 py-1.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
             >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>{t(locale, 'تثبيت التطبيق على الشاشة الرئيسية', 'Install App')}</span>
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>{t(locale, 'تثبيت التطبيق', 'Install App')}</span>
             </button>
           )}
         </div>
+        <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
-        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-100">
-          {canExportBackup && (
-            <button
-              type="button"
-              onClick={() => void handleExportBackup()}
-              className="ps-btn-navy text-xs"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>{t(locale, 'تحميل نسخة احتياطية يدوية (JSON)', 'Export Backup (JSON)')}</span>
-            </button>
-          )}
+        <div className="p-4 sm:p-5 space-y-4">
+          <p className="text-xs text-ps-muted font-medium leading-relaxed">
+            {t(
+              locale,
+              'يتم النسخ السحابي تلقائياً عند توفر الإنترنت، ويمكن للمخولين تصدير نسخة يدوية. استعادة النسخ متاحة لمالك الصيدلية فقط.',
+              'Cloud sync runs automatically when online. Backup restore is restricted to the pharmacy Owner.'
+            )}
+          </p>
 
-          {canRestoreBackup && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                onChange={handleImportBackup}
-                className="hidden"
-              />
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-2 border-t border-ps-border">
+            {canExportBackup && (
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="ps-btn-secondary text-xs"
+                onClick={() => void handleExportBackup()}
+                className="ps-btn-navy text-xs"
               >
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>{t(locale, 'استعادة نسخة احتياطية', 'Restore Backup')}</span>
+                <Download className="w-4 h-4 shrink-0" />
+                <span>{t(locale, 'تحميل نسخة احتياطية يدوية (JSON)', 'Export Backup (JSON)')}</span>
               </button>
-            </>
-          )}
+            )}
 
-          <button
-            type="button"
-            onClick={() => void logoutPharmacy()}
-            className={`min-h-[44px] px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              locale === 'en' ? 'sm:ml-auto' : 'sm:mr-auto'
-            }`}
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>{t(locale, 'تسجيل خروج / تبديل حساب الصيدلية', 'Sign Out')}</span>
-          </button>
+            {canRestoreBackup && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportBackup}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="ps-btn-secondary text-xs"
+                >
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>{t(locale, 'استعادة نسخة احتياطية', 'Restore Backup')}</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void logoutPharmacy()}
+              className="min-h-[44px] px-4 py-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors sm:ms-auto"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>{t(locale, 'تسجيل خروج / تبديل حساب الصيدلية', 'Sign Out')}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

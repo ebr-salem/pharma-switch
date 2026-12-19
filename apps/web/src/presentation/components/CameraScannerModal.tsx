@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import { Barcode, Camera, Sparkles, X } from 'lucide-react';
 import { playScanBeep } from '../../infrastructure/scanner/audioFeedback';
+import { useApp } from '../context/AppContext';
+import { t } from '../i18n/teamTranslations';
 
 interface CameraScannerModalProps {
   isOpen: boolean;
@@ -22,8 +24,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   isOpen,
   onClose,
   onDetected,
-  title = 'مسح باركود الدواء بالكاميرا',
+  title,
 }) => {
+  const { locale } = useApp();
+  const modalTitle = title ?? t(locale, 'مسح باركود الدواء بالكاميرا', 'Scan Medicine Barcode');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
@@ -126,46 +130,49 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="camera-scanner-title"
-      className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-ps-border bg-white shrink-0">
+      <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 bg-ps-dark text-white shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-              <Camera className="w-4 h-4" />
-            </div>
-            <h3 id="camera-scanner-title" className="font-extrabold text-sm sm:text-base text-ps-navy truncate">
-              {title}
+            <Camera className="w-4 h-4 text-brand-400 shrink-0" />
+            <h3 id="camera-scanner-title" className="font-extrabold text-sm truncate">
+              {modalTitle}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors"
-            aria-label="إغلاق"
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition-colors"
+            aria-label={t(locale, 'إغلاق', 'Close')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+        <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
 
         <div className="p-4 space-y-4 overflow-y-auto safe-sheet-bottom sm:pb-4">
-          {/* Camera Viewfinder */}
-          <div className="relative bg-ps-dark rounded-xl overflow-hidden aspect-video flex items-center justify-center border border-slate-800">
+          {/* Camera Viewfinder with Crisp SVG Reticle */}
+          <div className="relative bg-ps-dark rounded-lg overflow-hidden aspect-video flex items-center justify-center border border-slate-800">
             <video
               ref={videoRef}
               className="w-full h-full object-cover"
               playsInline
               muted
             />
-            {/* Clean Clinical Corner Reticle */}
             <div className="absolute inset-5 pointer-events-none flex items-center justify-center">
-              <div className="relative w-full h-full max-w-[240px] max-h-[120px]">
-                <span className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-brand-400 rounded-tr-md" />
-                <span className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-brand-400 rounded-tl-md" />
-                <span className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-brand-400 rounded-br-md" />
-                <span className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-brand-400 rounded-bl-md" />
-                <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-px bg-brand-400/80" />
-              </div>
+              <svg
+                viewBox="0 0 240 120"
+                className="w-full h-full max-w-[240px] max-h-[120px]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path d="M2 24V2H24" stroke="#2dd4bf" strokeWidth="3" />
+                <path d="M216 2H238V24" stroke="#2dd4bf" strokeWidth="3" />
+                <path d="M2 96V118H24" stroke="#2dd4bf" strokeWidth="3" />
+                <path d="M216 118H238V96" stroke="#2dd4bf" strokeWidth="3" />
+                <line x1="16" y1="60" x2="224" y2="60" stroke="#2dd4bf" strokeWidth="1.5" strokeOpacity="0.85" />
+              </svg>
             </div>
             {cameraError && (
               <div className="absolute inset-0 bg-ps-dark/95 p-4 flex flex-col items-center justify-center text-center gap-2">
@@ -196,19 +203,25 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               dir="ltr"
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
-              placeholder="622xxxxxxxxxx :رقم الباركود"
-              className="ps-input flex-1 ps-code text-left"
+              placeholder="622xxxxxxxxxx"
+              className="ps-input flex-1 ps-code text-start"
             />
             <button type="submit" className="ps-btn-primary shrink-0 px-4">
-              إدخال
+              {t(locale, 'إدخال', 'Submit')}
             </button>
           </form>
 
           {/* Quick Demo Barcode Simulator */}
-          <div className="bg-brand-50/70 border border-brand-100 rounded-xl p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-brand-900">
+          <div className="ps-well p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-ps-navy">
               <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-              <span>محاكاة مسح سريع (للتجربة بدون علبة دواء):</span>
+              <span>
+                {t(
+                  locale,
+                  'محاكاة مسح سريع (للتجربة بدون علبة دواء):',
+                  'Quick scan simulator (test without physical box):'
+                )}
+              </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_TEST_BARCODES.map((item) => (
@@ -220,7 +233,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                     onDetected(item.code);
                     onClose();
                   }}
-                  className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-white hover:bg-brand-600 hover:text-white text-ps-navy border border-brand-200 text-xs font-bold transition-colors"
+                  className="px-2.5 py-1.5 min-h-[34px] rounded-md bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 text-ps-navy border border-ps-strong text-xs font-bold transition-colors"
                 >
                   {item.label}
                 </button>

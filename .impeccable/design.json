@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T14:34:00Z",
+  "title": "Design System: PharmaSwitch",
+  "extensions": {
+    "colorMeta": {
+      "brand-teal": {
+        "role": "primary",
+        "displayName": "PharmaSwitch Teal",
+        "canonical": "#0d9488",
+        "tonalRamp": ["#042f2e", "#134e4a", "#115e59", "#0f766e", "#0d9488", "#14b8a6", "#5eead4", "#f0fdfa"]
+      },
+      "brand-teal-hover": {
+        "role": "primary",
+        "displayName": "PharmaSwitch Teal Hover",
+        "canonical": "#0f766e",
+        "tonalRamp": ["#042f2e", "#134e4a", "#115e59", "#0f766e", "#0d9488", "#14b8a6", "#99f6e4", "#f0fdfa"]
+      },
+      "brand-teal-deep": {
+        "role": "primary",
+        "displayName": "Deep Teal Price Ink",
+        "canonical": "#115e59",
+        "tonalRamp": ["#042f2e", "#0d3d3a", "#115e59", "#0f766e", "#0d9488", "#2dd4bf", "#99f6e4", "#f0fdfa"]
+      },
+      "brand-teal-tint": {
+        "role": "primary",
+        "displayName": "Teal Tint Wash",
+        "canonical": "#f0fdfa",
+        "tonalRamp": ["#115e59", "#0f766e", "#0d9488", "#14b8a6", "#5eead4", "#99f6e4", "#ccfbf1", "#f0fdfa"]
+      },
+      "brand-teal-mint": {
+        "role": "primary",
+        "displayName": "Teal Mint Border",
+        "canonical": "#ccfbf1",
+        "tonalRamp": ["#115e59", "#0f766e", "#0d9488", "#14b8a6", "#5eead4", "#99f6e4", "#ccfbf1", "#f0fdfa"]
+      },
+      "masthead-navy": {
+        "role": "neutral",
+        "displayName": "Masthead Navy",
+        "canonical": "#0b1120",
+        "tonalRamp": ["#050811", "#0b1120", "#0f172a", "#1e293b", "#334155", "#64748b", "#cbd5e1", "#f1f5f9"]
+      },
+      "ink-navy": {
+        "role": "neutral",
+        "displayName": "Primary Ink Navy",
+        "canonical": "#0f172a",
+        "tonalRamp": ["#050811", "#0b1120", "#0f172a", "#1e293b", "#475569", "#64748b", "#cbd5e1", "#f8fafc"]
+      },
+      "daylight-ground": {
+        "role": "neutral",
+        "displayName": "Clinical Daylight Ground",
+        "canonical": "#eef2f6",
+        "tonalRamp": ["#1e293b", "#334155", "#526277", "#7c8fa6", "#b8c4d4", "#cfd8e3", "#e2e8f0", "#eef2f6"]
+      },
+      "coated-surface": {
+        "role": "neutral",
+        "displayName": "Coated Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#0f172a", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f6f8fa", "#ffffff"]
+      },
+      "carton-well": {
+        "role": "neutral",
+        "displayName": "Carton Flap Well",
+        "canonical": "#f6f8fa",
+        "tonalRamp": ["#0f172a", "#334155", "#526277", "#7c8fa6", "#b8c4d4", "#cfd8e3", "#e6edf3", "#f6f8fa"]
+      },
+      "rule-border": {
+        "role": "neutral",
+        "displayName": "Structural Rule",
+        "canonical": "#cfd8e3",
+        "tonalRamp": ["#1e293b", "#334155", "#526277", "#78899f", "#9fb0c5", "#b8c4d4", "#cfd8e3", "#eef2f6"]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Strong Control Border",
+        "canonical": "#b8c4d4",
+        "tonalRamp": ["#1e293b", "#334155", "#526277", "#6f8198", "#94a5ba", "#b8c4d4", "#cfd8e3", "#eef2f6"]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate Ink",
+        "canonical": "#526277",
+        "tonalRamp": ["#0b1120", "#1e293b", "#334155", "#526277", "#6f8198", "#94a5ba", "#cbd5e1", "#eef2f6"]
+      },
+      "status-emerald": {
+        "role": "semantic",
+        "displayName": "Verified Emerald",
+        "canonical": "#047857",
+        "tonalRamp": ["#022c22", "#064e3b", "#065f46", "#047857", "#059669", "#10b981", "#6ee7b7", "#ecfdf5"]
+      },
+      "status-amber": {
+        "role": "semantic",
+        "displayName": "Caution Amber",
+        "canonical": "#b45309",
+        "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#d97706", "#f59e0b", "#fcd34d", "#fffbeb"]
+      },
+      "status-crimson": {
+        "role": "semantic",
+        "displayName": "Blocked Crimson",
+        "canonical": "#b91c1c",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#dc2626", "#ef4444", "#fca5a5", "#fef2f2"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Total", "purpose": "Active invoice net totals and high-contrast counter readouts." },
+      "headline": { "displayName": "Headline", "purpose": "Page titles and Onboarding spine headline." },
+      "title": { "displayName": "Title", "purpose": "Drug trade names, modal headers, and card section titles." },
+      "body": { "displayName": "Body / Controls", "purpose": "Form fields, buttons, active ingredients, and operational instructions." },
+      "stamp": { "displayName": "Stamp / Code", "purpose": "LTR-isolated tabular LOT, EXP, barcode, receipt ID, and keycap stamps." }
+    },
+    "shadows": [
+      { "name": "ps-card", "value": "0 1px 2px rgba(11, 17, 32, 0.05)", "purpose": "Subtle grounding lift on coated-board cards." },
+      { "name": "ps-elevated", "value": "0 8px 20px -6px rgba(11, 17, 32, 0.12), 0 2px 4px -1px rgba(11, 17, 32, 0.05)", "purpose": "Sticky Active Sale Invoice, floating mobile checkout strip, and dropdowns." },
+      { "name": "ps-modal", "value": "0 24px 48px -12px rgba(11, 17, 32, 0.28), 0 4px 12px -2px rgba(11, 17, 32, 0.12)", "purpose": "Bottom sheets and centered dialogs over 75% Deep Navy scrim." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Modal backdrop (180ms) and sheet arrival (220ms) honoring prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" },
+      { "name": "2xl", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary Teal dosage-band checkout and save CTA with optional F9 keycap.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Cash Checkout (252 EGP) <kbd class=\"ds-kbd\">F9</kbd></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: none; background: var(--ps-teal, #0d9488); color: #fff; font: 700 14px 'Cairo', system-ui, sans-serif; cursor: pointer; transition: background 150ms; } .ds-btn-primary:hover { background: var(--ps-teal-hover, #0f766e); } .ds-btn-primary:active { background: var(--ps-teal-deep, #115e59); } .ds-btn-primary:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; } .ds-kbd { padding: 2px 6px; border-radius: 4px; background: rgba(17,94,89,.7); border: 1px solid rgba(94,234,212,.5); font: 700 10px 'IBM Plex Mono', monospace; color: #f0fdfa; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral coated-white button for returns, count, and secondary actions.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Returns</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 14px; border-radius: 8px; border: 1px solid #b8c4d4; background: #fff; color: #0f172a; font: 700 14px 'Cairo', system-ui, sans-serif; cursor: pointer; transition: background 150ms; } .ds-btn-secondary:hover { background: #f6f8fa; } .ds-btn-secondary:active { background: #e2e8f0; } .ds-btn-secondary:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }"
+    },
+    {
+      "name": "Navy Button",
+      "kind": "button",
+      "refersTo": "button-navy",
+      "description": "High-contrast Deep Navy action button for split digital payment and barcode lookup.",
+      "html": "<button class=\"ds-btn-navy\" type=\"button\">Split / Digital</button>",
+      "css": ".ds-btn-navy { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: none; background: #0b1120; color: #fff; font: 700 14px 'Cairo', system-ui, sans-serif; cursor: pointer; transition: background 150ms; } .ds-btn-navy:hover { background: #0f172a; } .ds-btn-navy:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }"
+    },
+    {
+      "name": "Carton Stamp Chip",
+      "kind": "chip",
+      "refersTo": "stamp-chip",
+      "description": "Signature mono LTR isolated stamp for LOT, EXP, barcodes, receipt codes, and dates.",
+      "html": "<span class=\"ds-stamp\">LOT PN-2409</span>",
+      "css": ".ds-stamp { direction: ltr; unicode-bidi: isolate; display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px; background: #f6f8fa; border: 1px solid #cfd8e3; color: #0f172a; font: 600 11px/1.2 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Dosage-Band Unit Switcher",
+      "kind": "custom",
+      "refersTo": "button-primary",
+      "description": "Signature segmented box/strip/piece dispensing switcher locking the chosen unit in teal.",
+      "html": "<div class=\"ds-dosage\"><button class=\"ds-dosage-btn ds-active\" type=\"button\">Box (76 EGP)</button><button class=\"ds-dosage-btn\" type=\"button\">Strip (38 EGP)</button></div>",
+      "css": ".ds-dosage { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 8px; background: #f6f8fa; border: 1px solid #cfd8e3; } .ds-dosage-btn { min-height: 36px; border-radius: 6px; border: 1px solid #cfd8e3; background: #fff; color: #0f172a; font: 800 12px 'Cairo', sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; } .ds-dosage-btn:hover { border-color: #14b8a6; } .ds-dosage-btn.ds-active { background: #0d9488; color: #fff; border-color: #0d9488; }"
+    },
+    {
+      "name": "Expired Block Seal",
+      "kind": "chip",
+      "refersTo": "stamp-chip",
+      "description": "High-contrast crimson double-ruled seal indicating auto-blocked expired medicine.",
+      "html": "<span class=\"ds-expired\"><svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"#b91c1c\" stroke-width=\"2.5\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"4.9\" y1=\"4.9\" x2=\"19.1\" y2=\"19.1\"/></svg> Expired (Blocked)</span>",
+      "css": ".ds-expired { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; background: #fee2e2; border: 2px solid #b91c1c; outline: 1px solid #fecaca; outline-offset: -4px; color: #450a0a; font: 900 10px 'Cairo', sans-serif; }"
+    },
+    {
+      "name": "Form Input",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "Accessible 44px recessed input brightening to white with a teal focus ring.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Search trade name or barcode...\" />",
+      "css": ".ds-input { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 8px; border: 1px solid #b8c4d4; background: #f6f8fa; color: #0f172a; font: 600 14px 'Cairo', sans-serif; transition: border-color 150ms, background 150ms; } .ds-input:focus { outline: none; background: #fff; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,0.2); }"
+    },
+    {
+      "name": "Coated-Board Carton Card",
+      "kind": "card",
+      "refersTo": "card-carton",
+      "description": "Primary work container with Deep Navy header band and flat hairline rows.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-head\">Active Sale Invoice</div><div class=\"ds-card-body\">Panadol Extra — 76 EGP</div></div>",
+      "css": ".ds-card { border-radius: 12px; border: 1px solid #cfd8e3; background: #fff; box-shadow: 0 1px 2px rgba(11,17,32,.05); overflow: hidden; font-family: 'Cairo', sans-serif; } .ds-card-head { background: #0b1120; color: #fff; padding: 10px 16px; border-bottom: 4px solid #0d9488; font: 800 14px 'Cairo', sans-serif; } .ds-card-body { padding: 14px 16px; color: #0f172a; font-size: 13px; font-weight: 700; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Medicine Carton",
+    "overview": "PharmaSwitch adopts the calm, legible precision of a modern Egyptian pharmaceutical folding carton and package insert. Every working screen is built for independent pharmacists standing under bright daylight or fluorescent counter lights across 12–16 hour shifts — on smartphones down to 320px wide and counter laptops up to 1440px. Crisp coated-board white modules sit directly on a cool clinical daylight ground, anchored by a solid Deep Navy operational masthead and active-invoice header, while PharmaSwitch Teal acts exclusively as the dosage band for active navigation, dispensing units, and primary checkout actions.\n\nThis system explicitly rejects generic grey corporate SaaS hospital templates, floating pastel KPI tiles, glassmorphism blur cards, one-sided colored stripes on rounded cards, uppercase tracked kickers, and off-brand indigo or violet status pills. Color carries operational meaning only: selection, primary actions, live sync state, dual-price warnings, and expired-stock blocks.",
+    "keyCharacteristics": [
+      "Coated-board white surfaces (#ffffff) framed by crisp 1px slate-navy rules (#cfd8e3) over a cool daylight ground (#eef2f6).",
+      "Solid Deep Navy (#0b1120) structural headers paired with PharmaSwitch Teal (#0d9488) dosage bands on active workspace tabs and unit switchers.",
+      "Tabular IBM Plex Mono LTR-isolated carton stamps (LOT, EXP, barcode, receipt number, date) embedded inline beside Cairo Arabic/English prose.",
+      "Strict logical RTL/LTR mirroring (start/end, ps/pe, ms/me, <bdi dir=\"ltr\"> for mixed % strengths and numeric amounts)."
+    ],
+    "rules": [
+      { "name": "The Dosage-Band Rule", "body": "PharmaSwitch Teal owns only the active dispensing choice, the active navigation bar indicator, and the primary task button; never spray it as decorative card wallpaper.", "section": "colors" },
+      { "name": "The Clinical Flatness Rule", "body": "State strips, batch rows, and dual-price alerts sit flush inside parent cards separated by 1px hairline dividers (divide-y) — never stack rounded bordered cards inside rounded bordered cards.", "section": "colors" },
+      { "name": "The BiDi Isolation Rule", "body": "Every barcode, batch lot, expiry date, receipt code, percentage inside mixed Arabic drug names (<bdi dir=\"ltr\">2%</bdi>), and currency split chip isolates its directional run so RTL and LTR never invert characters or truncate the start of a pharmacy name.", "section": "typography" }
+    ],
+    "dos": [
+      "Do use logical CSS direction classes (start, end, ps, pe, ms, me, text-start, text-end, border-s) on every new control, icon, and list row.",
+      "Do isolate mixed-direction tokens (LOT, EXP, EAN barcodes, receipt numbers, ISO dates, and <bdi dir=\"ltr\">2%</bdi>) with LTR isolation and tabular numerals.",
+      "Do format large EGP amounts with thousands separators (5,270, 5,953.79, 8,142) and locale-matched stock labels (5 boxes in EN, 5 علب in AR).",
+      "Do maintain at least 44px touch height for primary counter actions and clear daylight spacing between floating mobile bars and the fixed bottom nav.",
+      "Do use flat hairline divide-y rows and full-bleed tinted strips inside cards for batches, team sales, and expiry alerts."
+    ],
+    "donts": [
+      "Don't place one-sided colored accent bars (h-1 bg-* or border-l-4) on rounded KPI or medicine cards.",
+      "Don't nest rounded bordered cards inside other rounded bordered cards.",
+      "Don't introduce off-brand indigo, violet, purple, or fuchsia badges or glassmorphism backdrop-blur overlays.",
+      "Don't place uppercase tracked kicker labels above section headings.",
+      "Don't distort, crop unpredictably, or replace official PharmaSwitch assets under apps/web/public/brand/."
+    ]
+  }
+}
