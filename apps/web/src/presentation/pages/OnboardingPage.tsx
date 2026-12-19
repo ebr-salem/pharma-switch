@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -89,7 +90,9 @@ export const OnboardingPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : t(locale, 'تعذر تشغيل الوضع التجريبي', 'Failed to start demo'),
+        err instanceof Error
+          ? err.message
+          : t(locale, 'تعذر تشغيل الوضع التجريبي', 'Failed to start demo'),
         'error'
       );
     } finally {
@@ -173,7 +176,9 @@ export const OnboardingPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : t(locale, 'بيانات الدخول غير صحيحة', 'Invalid credentials'),
+        err instanceof Error
+          ? err.message
+          : t(locale, 'بيانات الدخول غير صحيحة', 'Invalid credentials'),
         'error'
       );
     } finally {
@@ -210,7 +215,9 @@ export const OnboardingPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : t(locale, 'تعذر تفعيل رمز الدعوة', 'Failed to activate invite'),
+        err instanceof Error
+          ? err.message
+          : t(locale, 'تعذر تفعيل رمز الدعوة', 'Failed to activate invite'),
         'error'
       );
     } finally {
@@ -218,165 +225,207 @@ export const OnboardingPage: React.FC = () => {
     }
   };
 
+  const StartArrow = locale === 'en' ? ArrowRight : ArrowLeft;
+
   return (
-    <div className="min-h-screen bg-ps-ground text-ps-navy flex flex-col justify-center px-3.5 sm:px-6 py-6 sm:py-10">
-      <div className="max-w-5xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-stretch">
-        {/* Right Panel (RTL Start): Official PharmaSwitch Identity & Core Pharmacy Value */}
-        <div className="lg:col-span-5 bg-ps-dark text-white rounded-2xl p-5 sm:p-7 flex flex-col justify-between gap-6 border border-slate-800 shadow-ps-elevated">
-          <div className="space-y-4">
-            {/* Official Horizontal Brand Wordmark on Dark Navy (#0b1120) */}
+    <div className="min-h-screen bg-ps-ground text-ps-navy flex flex-col justify-center px-3 sm:px-6 py-5 sm:py-10">
+      <div className="max-w-5xl w-full mx-auto ps-card overflow-hidden grid grid-cols-1 lg:grid-cols-12 shadow-ps-elevated">
+        {/* Start Panel: Solid Deep Navy PharmaSwitch Carton Spine */}
+        <div className="lg:col-span-5 bg-ps-dark text-white flex flex-col justify-between">
+          <div className="p-5 sm:p-7 space-y-5">
             <div className="flex items-center justify-between gap-2">
               <img
                 src="/brand/logo-wordmark-dark.png"
                 alt="PharmaSwitch"
-                className="h-10 sm:h-12 w-auto object-contain"
+                className="h-10 sm:h-11 w-auto object-contain shrink-0"
+                style={{
+                  marginInlineStart: locale === 'en' ? '-7px' : '-21px',
+                }}
               />
               <button
                 type="button"
                 onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-extrabold inline-flex items-center gap-1 border border-slate-700 transition-colors"
+                className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-extrabold inline-flex items-center gap-1.5 border border-slate-700 transition-colors"
               >
-                <Globe className="w-3.5 h-3.5" />
+                <Globe className="w-3.5 h-3.5 text-brand-400" />
                 <span>{locale === 'ar' ? 'EN' : 'عربي'}</span>
               </button>
             </div>
 
-            <div className="space-y-2 pt-1">
+            <div className="h-1 w-16 bg-brand-500" aria-hidden="true" />
+
+            <div className="space-y-2.5">
               <h1 className="text-xl sm:text-2xl font-extrabold leading-snug text-white">
-                إدارة الصيدلية اليومية ببساطة ودقة
+                {t(
+                  locale,
+                  'إدارة الصيدلية اليومية ببساطة ودقة',
+                  'Daily pharmacy operations with speed & clarity'
+                )}
               </h1>
               <p className="text-slate-300 text-xs sm:text-sm leading-relaxed font-medium">
-                صُمم خصيصاً للصيدلية المستقلة في مصر — بيع وفواتير ومخزون في ثوانٍ من موبايلك أو الكمبيوتر، حتى مع انقطاع الإنترنت.
+                {t(
+                  locale,
+                  'صُمم خصيصاً للصيدلية المستقلة في مصر — بيع وفواتير ومخزون في ثوانٍ من موبايلك أو الكمبيوتر، حتى مع انقطاع الإنترنت.',
+                  'Built for independent pharmacies in Egypt — fast sales, supplier bonus invoices, and FEFO stock tracking on mobile or counter laptop, even offline.'
+                )}
               </p>
             </div>
           </div>
 
-          {/* 3 Practical Value Pillars */}
-          <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 sm:gap-2.5">
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 sm:p-3 flex flex-col lg:flex-row items-center lg:items-center gap-1.5 lg:gap-3 text-center lg:text-right">
-              <div className="w-8 h-8 rounded-lg bg-brand-600/20 text-brand-400 flex items-center justify-center shrink-0">
+          {/* 3 Compact Operational Specs on Navy Spine */}
+          <div className="border-t border-slate-800 p-4 sm:p-6 grid grid-cols-3 lg:grid-cols-1 gap-2 sm:gap-3">
+            <div className="flex flex-col lg:flex-row items-center gap-1.5 lg:gap-3 text-center lg:text-start">
+              <span className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-brand-400 flex items-center justify-center shrink-0">
                 <Zap className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-xs font-extrabold text-white">بيع في 3 نقرات</div>
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-extrabold text-white">
+                  {t(locale, 'تجزئة فورية', 'Instant Units')}
+                </div>
                 <div className="hidden lg:block text-[11px] text-slate-400">
-                  تجزئة علبة وشريط وقرص بحساب دقيق
+                  {t(
+                    locale,
+                    'علبة وشريط وقرص مع صرف الأقرب انتهاءً (FEFO)',
+                    'Box, strip & piece dispensing with auto FEFO'
+                  )}
                 </div>
               </div>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 sm:p-3 flex flex-col lg:flex-row items-center lg:items-center gap-1.5 lg:gap-3 text-center lg:text-right">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+            <div className="flex flex-col lg:flex-row items-center gap-1.5 lg:gap-3 text-center lg:text-start">
+              <span className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-amber-300 flex items-center justify-center shrink-0">
                 <WifiOff className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-xs font-extrabold text-white">يعمل بدون إنترنت</div>
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-extrabold text-white">
+                  {t(locale, 'يعمل أوفلاين', 'Offline Ready')}
+                </div>
                 <div className="hidden lg:block text-[11px] text-slate-400">
-                  حفظ فوري على جهازك ومزامنة تلقائية
+                  {t(
+                    locale,
+                    'حفظ محلي فوري ومزامنة تلقائية عند عودة الشبكة',
+                    'Instant local save with auto two-way cloud sync'
+                  )}
                 </div>
               </div>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 sm:p-3 flex flex-col lg:flex-row items-center lg:items-center gap-1.5 lg:gap-3 text-center lg:text-right">
-              <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+            <div className="flex flex-col lg:flex-row items-center gap-1.5 lg:gap-3 text-center lg:text-start">
+              <span className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-emerald-300 flex items-center justify-center shrink-0">
                 <Smartphone className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-xs font-extrabold text-white">باركود بالكاميرا</div>
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-extrabold text-white">
+                  {t(locale, 'باركود بالكاميرا', 'Barcode Scan')}
+                </div>
                 <div className="hidden lg:block text-[11px] text-slate-400">
-                  يدعم كاميرا الموبايل وقارئ الباركود
+                  {t(
+                    locale,
+                    'يدعم كاميرا الموبايل وقارئ الباركود USB/Bluetooth',
+                    'Works with mobile camera & USB/Bluetooth scanners'
+                  )}
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Left Panel (RTL End): Interactive Mode Switcher & Forms */}
-        <div className="lg:col-span-7 ps-card p-4 sm:p-7 flex flex-col justify-between space-y-5">
-          <div className="space-y-5">
-            {/* Mode Segmented Control */}
-            <div
-              role="tablist"
-              aria-label={t(locale, 'طريقة البدء', 'Start mode')}
-              className="grid grid-cols-4 bg-slate-100 border border-ps-border p-1 rounded-xl text-[11px] sm:text-xs font-extrabold"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'demo'}
-                onClick={() => setMode('demo')}
-                className={`min-h-[40px] py-2 px-1 rounded-lg transition-colors ${
-                  mode === 'demo'
-                    ? 'bg-white text-ps-navy shadow-sm border border-slate-200/80'
-                    : 'text-slate-600 hover:text-ps-navy'
-                }`}
-              >
-                {t(locale, 'تجربة فورية', 'Demo')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
-                onClick={() => setMode('register')}
-                className={`min-h-[40px] py-2 px-1 rounded-lg transition-colors ${
-                  mode === 'register'
-                    ? 'bg-white text-ps-navy shadow-sm border border-slate-200/80'
-                    : 'text-slate-600 hover:text-ps-navy'
-                }`}
-              >
-                {t(locale, 'صيدلية جديدة', 'Register')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => setMode('login')}
-                className={`min-h-[40px] py-2 px-1 rounded-lg transition-colors ${
-                  mode === 'login'
-                    ? 'bg-white text-ps-navy shadow-sm border border-slate-200/80'
-                    : 'text-slate-600 hover:text-ps-navy'
-                }`}
-              >
-                {t(locale, 'دخول', 'Sign In')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'invite'}
-                onClick={() => setMode('invite')}
-                className={`min-h-[40px] py-2 px-1 rounded-lg transition-colors ${
-                  mode === 'invite'
-                    ? 'bg-white text-ps-navy shadow-sm border border-slate-200/80'
-                    : 'text-slate-600 hover:text-ps-navy'
-                }`}
-              >
-                {t(locale, 'تفعيل دعوة', 'Invite')}
-              </button>
-            </div>
+        {/* End Panel: Coated-Board White Dosage-Tab Entry Surface */}
+        <div className="lg:col-span-7 bg-white flex flex-col justify-between">
+          {/* Mode Tab Rail with PharmaSwitch Teal Dosage Indicator */}
+          <div
+            role="tablist"
+            aria-label={t(locale, 'طريقة البدء', 'Start mode')}
+            className="grid grid-cols-4 border-b border-ps-border bg-ps-recessed"
+          >
+            {(
+              [
+                { id: 'demo', ar: 'تجربة فورية', en: 'Demo' },
+                { id: 'register', ar: 'صيدلية جديدة', en: 'Register' },
+                { id: 'login', ar: 'دخول', en: 'Sign In' },
+                { id: 'invite', ar: 'تفعيل دعوة', en: 'Invite' },
+              ] as const
+            ).map((tab) => {
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMode(tab.id)}
+                  className={`relative min-h-[48px] px-1 py-2.5 text-[11px] sm:text-xs font-extrabold transition-colors leading-tight ${
+                    active
+                      ? 'bg-white text-brand-800'
+                      : 'text-ps-muted hover:text-ps-navy hover:bg-slate-100/80'
+                  }`}
+                >
+                  <span>{locale === 'en' ? tab.en : tab.ar}</span>
+                  {active && (
+                    <span
+                      className="absolute inset-x-0 bottom-0 h-[3px] bg-brand-600"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
+          <div className="flex-1 p-4 sm:p-7 flex flex-col justify-center">
             {mode === 'demo' && (
-              <div className="space-y-4">
-                <div className="bg-brand-50/70 border border-brand-100 rounded-xl p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center gap-2 font-extrabold text-brand-950 text-sm">
+              <div className="space-y-5">
+                <div className="ps-well p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center gap-2 font-extrabold text-ps-navy text-sm">
                     <Sparkles className="w-4 h-4 text-brand-600 shrink-0" />
-                    <span>ماذا ستجرب الآن في الصيدلية التجريبية؟</span>
+                    <span>
+                      {t(
+                        locale,
+                        'ماذا ستجرب الآن في الصيدلية التجريبية؟',
+                        'What can you test in the demo pharmacy?'
+                      )}
+                    </span>
                   </div>
                   <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700 font-semibold leading-relaxed">
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
-                      <span>تجزئة فورية (علبة / شريط / قرص) بدقة كاملة بدون كسور عشوائية.</span>
+                      <span>
+                        {t(
+                          locale,
+                          'تجزئة فورية (علبة / شريط / قرص) بدقة كاملة بدون كسور عشوائية.',
+                          'Instant box / strip / piece fractioning with exact pricing.'
+                        )}
+                      </span>
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
-                      <span>تنبيه تلقائي لـ «أزمة التسعيرتين» (جرّب بيع بنادول إكسترا 76 ج و92 ج).</span>
+                      <span>
+                        {t(
+                          locale,
+                          'تنبيه تلقائي لـ «أزمة التسعيرتين» (جرّب بيع بنادول إكسترا 76 ج و92 ج).',
+                          'Two-price shelf conflict guard (try selling Panadol Extra 76 & 92 EGP).'
+                        )}
+                      </span>
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
-                      <span>منع تلقائي لبيع الأدوية منتهية الصلاحية وصرف الأقرب انتهاءً (FEFO).</span>
+                      <span>
+                        {t(
+                          locale,
+                          'منع تلقائي لبيع الأدوية منتهية الصلاحية وصرف الأقرب انتهاءً (FEFO).',
+                          'Automatic expired-batch blocking and FEFO expiry dispatch.'
+                        )}
+                      </span>
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
-                      <span>إدخال فاتورة مشتريات بالبونص وحساب صافي التكلفة والربح الحقيقي.</span>
+                      <span>
+                        {t(
+                          locale,
+                          'إدخال فاتورة مشتريات بالبونص وحساب صافي التكلفة والربح الحقيقي.',
+                          'Supplier invoice entry with live bonus-box net cost and profit math.'
+                        )}
+                      </span>
                     </li>
                   </ul>
                 </div>
@@ -388,9 +437,11 @@ export const OnboardingPage: React.FC = () => {
                   className="ps-btn-primary w-full py-3.5 text-base font-extrabold"
                 >
                   <span>
-                    {loading ? 'جاري تجهيز الصيدلية التجريبية...' : 'افتح الصيدلية التجريبية الآن'}
+                    {loading
+                      ? t(locale, 'جاري تجهيز الصيدلية التجريبية...', 'Preparing demo pharmacy...')
+                      : t(locale, 'افتح الصيدلية التجريبية الآن', 'Open Demo Pharmacy Now')}
                   </span>
-                  {!loading && <ArrowLeft className="w-5 h-5" />}
+                  {!loading && <StartArrow className="w-5 h-5" />}
                 </button>
               </div>
             )}
@@ -400,9 +451,9 @@ export const OnboardingPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="reg-pharmacy-name"
-                    className="block text-xs font-extrabold text-slate-700 mb-1"
+                    className="block text-xs font-extrabold text-ps-navy mb-1"
                   >
-                    اسم الصيدلية
+                    {t(locale, 'اسم الصيدلية', 'Pharmacy Name')}
                   </label>
                   <input
                     id="reg-pharmacy-name"
@@ -410,7 +461,7 @@ export const OnboardingPage: React.FC = () => {
                     required
                     value={pharmacyName}
                     onChange={(e) => setPharmacyName(e.target.value)}
-                    placeholder="مثال: صيدلية د. محمد طارق"
+                    placeholder={t(locale, 'مثال: صيدلية د. محمد طارق', 'e.g. Dr. Mohamed Tarek Pharmacy')}
                     className="ps-input"
                   />
                 </div>
@@ -419,9 +470,9 @@ export const OnboardingPage: React.FC = () => {
                   <div>
                     <label
                       htmlFor="reg-owner-name"
-                      className="block text-xs font-extrabold text-slate-700 mb-1"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
-                      اسم الصيدلي المالك
+                      {t(locale, 'اسم الصيدلي المالك', 'Owner Pharmacist Name')}
                     </label>
                     <input
                       id="reg-owner-name"
@@ -429,14 +480,14 @@ export const OnboardingPage: React.FC = () => {
                       required
                       value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
-                      placeholder="د. محمد طارق"
+                      placeholder={t(locale, 'د. محمد طارق', 'Dr. Mohamed Tarek')}
                       className="ps-input"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="reg-phone"
-                      className="block text-xs font-extrabold text-slate-700 mb-1"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
                       {t(locale, 'رقم الموبايل', 'Mobile Number')}
                     </label>
@@ -454,23 +505,23 @@ export const OnboardingPage: React.FC = () => {
                   <div>
                     <label
                       htmlFor="reg-address"
-                      className="block text-xs font-extrabold text-slate-700 mb-1"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
-                      العنوان / المنطقة
+                      {t(locale, 'العنوان / المنطقة', 'Address / Area')}
                     </label>
                     <input
                       id="reg-address"
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="المدينة / القرية"
+                      placeholder={t(locale, 'المدينة / القرية', 'City / Neighborhood')}
                       className="ps-input"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="reg-password"
-                      className="block text-xs font-extrabold text-slate-700 mb-1"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
                       {t(locale, 'كلمة المرور', 'Password')}
                     </label>
@@ -490,9 +541,13 @@ export const OnboardingPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="reg-owner-pin"
-                    className="block text-xs font-extrabold text-slate-700 mb-1"
+                    className="block text-xs font-extrabold text-ps-navy mb-1"
                   >
-                    {t(locale, 'رمز الدخول السريع للمالك (PIN - اختياري، 4-6 أرقام)', 'Owner Quick Shift PIN (optional, 4-6 digits)')}
+                    {t(
+                      locale,
+                      'رمز الدخول السريع للمالك (PIN - اختياري، 4-6 أرقام)',
+                      'Owner Quick Shift PIN (optional, 4-6 digits)'
+                    )}
                   </label>
                   <input
                     id="reg-owner-pin"
@@ -507,7 +562,7 @@ export const OnboardingPage: React.FC = () => {
                   />
                 </div>
 
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-ps-recessed border border-ps-border cursor-pointer hover:border-brand-300 transition-colors">
+                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-ps-recessed border border-ps-border cursor-pointer hover:border-brand-400 transition-colors">
                   <input
                     type="checkbox"
                     checked={preloadCatalog}
@@ -515,7 +570,11 @@ export const OnboardingPage: React.FC = () => {
                     className="mt-0.5 w-4 h-4 accent-brand-600 shrink-0"
                   />
                   <span className="text-xs font-semibold text-slate-700 leading-relaxed">
-                    تجهيز الحساب بقائمة أشهر الأدوية المصرية (بالباركود، المادة الفعالة، وعدد الشرائط والأقراص جاهزة بدون أرصدة) لتبدأ فوراً.
+                    {t(
+                      locale,
+                      'تجهيز الحساب بقائمة أشهر الأدوية المصرية (بالباركود، المادة الفعالة، وعدد الشرائط والأقراص جاهزة بدون أرصدة) لتبدأ فوراً.',
+                      'Preload popular Egyptian medicines (barcode, active ingredient, and pack units with zero stock) so you can start right away.'
+                    )}
                   </span>
                 </label>
 
@@ -524,19 +583,23 @@ export const OnboardingPage: React.FC = () => {
                   disabled={loading}
                   className="ps-btn-primary w-full py-3.5 text-sm font-extrabold"
                 >
-                  {loading ? 'جاري إنشاء الصيدلية...' : 'إنشاء حساب الصيدلية مجاناً'}
+                  {loading
+                    ? t(locale, 'جاري إنشاء الصيدلية...', 'Creating pharmacy...')
+                    : t(locale, 'إنشاء حساب الصيدلية مجاناً', 'Create Pharmacy Account')}
                 </button>
               </form>
             )}
 
             {mode === 'login' && (
               <form onSubmit={handleLogin} className="space-y-4">
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-ps-recessed border border-ps-border text-xs font-extrabold">
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-ps-recessed border border-ps-border text-xs font-extrabold">
                   <button
                     type="button"
                     onClick={() => setLoginAsTeamMember(false)}
-                    className={`py-2 rounded-lg transition-colors ${
-                      !loginAsTeamMember ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-500'
+                    className={`min-h-[38px] py-1.5 rounded-md transition-colors ${
+                      !loginAsTeamMember
+                        ? 'bg-ps-dark text-white'
+                        : 'text-ps-muted hover:text-ps-navy'
                     }`}
                   >
                     {t(locale, 'دخول المالك', 'Owner Login')}
@@ -544,8 +607,10 @@ export const OnboardingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setLoginAsTeamMember(true)}
-                    className={`py-2 rounded-lg transition-colors ${
-                      loginAsTeamMember ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-500'
+                    className={`min-h-[38px] py-1.5 rounded-md transition-colors ${
+                      loginAsTeamMember
+                        ? 'bg-ps-dark text-white'
+                        : 'text-ps-muted hover:text-ps-navy'
                     }`}
                   >
                     {t(locale, 'دخول مدير / موظف', 'Admin / Staff Login')}
@@ -555,7 +620,7 @@ export const OnboardingPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="login-phone"
-                    className="block text-xs font-extrabold text-slate-700 mb-1"
+                    className="block text-xs font-extrabold text-ps-navy mb-1"
                   >
                     {t(locale, 'رقم موبايل الصيدلية المسجل', 'Pharmacy Phone Number')}
                   </label>
@@ -572,7 +637,7 @@ export const OnboardingPage: React.FC = () => {
                   <div>
                     <label
                       htmlFor="login-username"
-                      className="block text-xs font-extrabold text-slate-700 mb-1"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
                       {t(locale, 'اسم المستخدم', 'Username')}
                     </label>
@@ -592,7 +657,7 @@ export const OnboardingPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="login-password"
-                    className="block text-xs font-extrabold text-slate-700 mb-1"
+                    className="block text-xs font-extrabold text-ps-navy mb-1"
                   >
                     {t(locale, 'كلمة المرور', 'Password')}
                   </label>
@@ -620,8 +685,8 @@ export const OnboardingPage: React.FC = () => {
 
             {mode === 'invite' && (
               <form onSubmit={handleActivateInvite} className="space-y-3.5">
-                <div className="p-3 rounded-xl bg-brand-50/70 border border-brand-100 flex items-start gap-2 text-xs font-semibold text-brand-950">
-                  <KeyRound className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-lg bg-brand-50 border border-brand-200 flex items-start gap-2 text-xs font-semibold text-brand-950">
+                  <KeyRound className="w-4 h-4 text-brand-700 shrink-0 mt-0.5" />
                   <span>
                     {t(
                       locale,
@@ -633,7 +698,10 @@ export const OnboardingPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="inv-phone" className="block text-xs font-extrabold text-slate-700 mb-1">
+                    <label
+                      htmlFor="inv-phone"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
+                    >
                       {t(locale, 'رقم موبايل الصيدلية', 'Pharmacy Phone')}
                     </label>
                     <EgyptianPhoneInput
@@ -645,7 +713,10 @@ export const OnboardingPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label htmlFor="inv-code" className="block text-xs font-extrabold text-slate-700 mb-1">
+                    <label
+                      htmlFor="inv-code"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
+                    >
                       {t(locale, 'رمز الدعوة', 'Invite Code')}
                     </label>
                     <input
@@ -663,7 +734,10 @@ export const OnboardingPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="inv-password" className="block text-xs font-extrabold text-slate-700 mb-1">
+                    <label
+                      htmlFor="inv-password"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
+                    >
                       {t(locale, 'كلمة المرور الجديدة', 'New Password')}
                     </label>
                     <input
@@ -679,7 +753,7 @@ export const OnboardingPage: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center justify-between gap-1 mb-1">
-                      <label htmlFor="inv-pin" className="block text-xs font-extrabold text-slate-700">
+                      <label htmlFor="inv-pin" className="block text-xs font-extrabold text-ps-navy">
                         {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
                       </label>
                       <button
@@ -715,8 +789,12 @@ export const OnboardingPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowMemberPin((v) => !v)}
-                        aria-label={showMemberPin ? t(locale, 'إخفاء الرمز', 'Hide PIN') : t(locale, 'إظهار الرمز', 'Show PIN')}
-                        className="absolute inset-y-0 left-2 flex items-center text-slate-500 hover:text-ps-navy"
+                        aria-label={
+                          showMemberPin
+                            ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                            : t(locale, 'إظهار الرمز', 'Show PIN')
+                        }
+                        className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
                       >
                         {showMemberPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -746,10 +824,15 @@ export const OnboardingPage: React.FC = () => {
             )}
           </div>
 
-          {/* Subtle Trust Footer */}
-          <div className="pt-3 border-t border-ps-border flex items-center justify-center gap-1.5 text-[11px] text-slate-500 font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-            <span>حفظ محلي فوري على جهازك مع مزامنة سحابية مشفرة</span>
+          <div className="px-5 py-3 border-t border-ps-border bg-ps-recessed flex items-center justify-center gap-1.5 text-[11px] text-ps-muted font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+            <span>
+              {t(
+                locale,
+                'حفظ محلي فوري على جهازك مع مزامنة سحابية مشفرة',
+                'Instant offline storage on your device with encrypted cloud sync'
+              )}
+            </span>
           </div>
         </div>
       </div>

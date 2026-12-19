@@ -72,32 +72,32 @@ export const MySecurityCard: React.FC = () => {
   };
 
   return (
-    <div className="ps-card p-4 sm:p-5 space-y-4">
-      <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-            <KeyRound className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="font-extrabold text-base text-ps-navy">
-              {t(locale, 'حسابي وكلمة المرور', 'My Account & Password')}
-            </h3>
-            <p className="text-xs text-ps-muted font-semibold mt-0.5">
-              {activeUser.name} • <span className="ps-code">@{activeUser.username}</span> •{' '}
-              <span className="text-brand-800 font-bold">{roleLabel}</span>
-            </p>
-          </div>
+    <div className="ps-card overflow-hidden">
+      <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <KeyRound className="w-4 h-4 text-brand-400 shrink-0" />
+          <h3 className="font-extrabold text-sm truncate">
+            {t(locale, 'حسابي وكلمة المرور', 'My Account & Password')}
+          </h3>
         </div>
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-extrabold">
-          <ShieldCheck className="w-3.5 h-3.5" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-extrabold shrink-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
           <span>{t(locale, 'نشط', 'Active')}</span>
         </span>
       </div>
+      <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
-      <form
-        onSubmit={handleSubmit}
-        className="flex flex-col sm:flex-row sm:items-end gap-3 pt-2 border-t border-slate-100"
-      >
+      <div className="p-4 sm:p-5 space-y-4">
+        <p className="text-xs text-ps-muted font-semibold flex flex-wrap items-center gap-1.5">
+          <span className="text-ps-navy font-extrabold">{activeUser.name}</span>
+          <span className="ps-stamp">@{activeUser.username}</span>
+          <span className="text-brand-800 font-bold">{roleLabel}</span>
+        </p>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col sm:flex-row sm:items-end gap-3 pt-3 border-t border-ps-border"
+        >
         <div className="flex-1">
           <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
             {t(locale, 'كلمة مرور جديدة', 'New Password')}
@@ -141,6 +141,7 @@ export const MySecurityCard: React.FC = () => {
           </span>
         </button>
       </form>
+      </div>
     </div>
   );
 };

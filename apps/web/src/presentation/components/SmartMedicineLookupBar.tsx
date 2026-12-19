@@ -24,6 +24,8 @@ import {
 } from '../../application/CatalogSearchService';
 import { useHardwareBarcodeScanner } from '../../infrastructure/scanner/useHardwareScanner';
 import { playScanBeep } from '../../infrastructure/scanner/audioFeedback';
+import { useApp } from '../context/AppContext';
+import { t } from '../i18n/teamTranslations';
 
 export const SMART_SEARCH_DEBOUNCE_MS = 170;
 export const SMART_SEARCH_MIN_CHARS = 2;
@@ -49,6 +51,7 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
   onContinueManualEntry,
   onOpenCameraScanner,
 }) => {
+  const { locale } = useApp();
   const [query, setQuery] = useState(initialBarcodeOrQuery);
   const [results, setResults] = useState<UnifiedMedicineSearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -301,34 +304,40 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative bg-brand-50/60 border border-brand-200 rounded-xl p-3 space-y-2"
+      className="relative bg-brand-50/70 border border-brand-200 rounded-lg p-3 space-y-2"
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <label
           htmlFor="smart-medicine-lookup-input"
           className="text-xs font-extrabold text-brand-950 flex items-center gap-1.5"
         >
-          <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-          <span>بحث ذكي وتعبئة تلقائية (بالاسم عربي/إنجليزي، المادة الفعالة، أو الباركود)</span>
+          <Sparkles className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+          <span>
+            {t(
+              locale,
+              'بحث ذكي وتعبئة تلقائية (الاسم عربي/إنجليزي، المادة الفعالة، أو الباركود)',
+              'Smart lookup & auto-fill (name, active ingredient, or barcode)'
+            )}
+          </span>
         </label>
 
         {searchMode === 'OFFLINE' && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 text-white text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-ps-dark text-white text-[10px] font-bold">
             <WifiOff className="w-3 h-3 text-amber-300" />
-            <span>بحث محلي أوفلاين</span>
+            <span>{t(locale, 'بحث محلي أوفلاين', 'Offline local')}</span>
           </span>
         )}
         {searchMode === 'LOCAL_FALLBACK' && externalFailed && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-bold">
             <AlertCircle className="w-3 h-3 text-amber-700" />
-            <span>نتائج محلية (تعذر الاتصال بالخادم)</span>
+            <span>{t(locale, 'نتائج محلية (تعذر الاتصال)', 'Local results (server unreachable)')}</span>
           </span>
         )}
       </div>
 
       <div className="flex gap-1.5">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-brand-700 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-brand-700 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={inputRef}
             id="smart-medicine-lookup-input"
@@ -342,11 +351,15 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
             }}
             onChange={(e) => handleInputChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="امسح الباركود أو اكتب: بندول، بنادول، Panadol، باراسيتامول..."
-            className="w-full min-h-[44px] pr-9 pl-9 py-2 rounded-xl bg-white border border-brand-300 text-xs sm:text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+            placeholder={t(
+              locale,
+              'امسح الباركود أو اكتب: بندول، بنادول، Panadol، باراسيتامول...',
+              'Scan barcode or type: Panadol, Paracetamol...'
+            )}
+            className="w-full min-h-[44px] ps-9 pe-9 py-2 rounded-lg bg-white border border-ps-strong text-xs sm:text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
           />
           {isLoading ? (
-            <Loader2 className="w-4 h-4 text-brand-600 animate-spin absolute left-3 top-1/2 -translate-y-1/2" />
+            <Loader2 className="w-4 h-4 text-brand-600 animate-spin absolute end-3 top-1/2 -translate-y-1/2" />
           ) : (
             query && (
               <button
@@ -358,8 +371,8 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
                   setHasSearchedCurrentQuery(false);
                   inputRef.current?.focus();
                 }}
-                aria-label="مسح البحث الذكي"
-                className="absolute left-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700"
+                aria-label={t(locale, 'مسح البحث الذكي', 'Clear lookup')}
+                className="absolute end-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -371,10 +384,10 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
           type="button"
           onClick={onOpenCameraScanner}
           className="ps-btn-navy min-h-[44px] px-3 shrink-0 text-xs"
-          title="مسح الباركود بالكاميرا"
+          title={t(locale, 'مسح الباركود بالكاميرا', 'Scan barcode')}
         >
           <Camera className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">كاميرا</span>
+          <span className="hidden sm:inline">{t(locale, 'كاميرا', 'Camera')}</span>
         </button>
       </div>
 
@@ -382,8 +395,8 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
       {showDropdown && (
         <div
           role="listbox"
-          aria-label="اقتراحات الأدوية المطابقة"
-          className="z-30 w-full bg-white rounded-xl border border-slate-300 shadow-ps-elevated overflow-hidden divide-y divide-slate-100 max-h-72 overflow-y-auto"
+          aria-label={t(locale, 'اقتراحات الأدوية المطابقة', 'Matching medicines')}
+          className="z-30 w-full bg-white rounded-lg border border-ps-strong shadow-ps-elevated overflow-hidden divide-y divide-ps-border max-h-72 overflow-y-auto"
         >
           {results.map((item, idx) => {
             const isSelected = idx === activeIndex;
@@ -400,8 +413,8 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
                   onSelectSuggestion(item, parseScannedBarcode(trimmedQuery));
                   setIsOpen(false);
                 }}
-                className={`w-full text-right px-3.5 py-2.5 transition-colors flex flex-col gap-1 ${
-                  isSelected ? 'bg-brand-50/90' : 'hover:bg-slate-50'
+                className={`w-full text-start px-3.5 py-2.5 transition-colors flex flex-col gap-1 ${
+                  isSelected ? 'bg-brand-50' : 'hover:bg-ps-recessed'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -409,48 +422,49 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
                     {item.displayName}
                   </div>
                   {isExisting ? (
-                    <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-950 border border-emerald-300 text-[10px] font-extrabold">
+                    <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-950 border border-emerald-300 text-[10px] font-extrabold">
                       <CheckCircle2 className="w-3 h-3 text-emerald-700" />
-                      <span>مسجل بصيدليتك</span>
+                      <span>{t(locale, 'مسجل بصيدليتك', 'In Stock')}</span>
                     </span>
                   ) : (
-                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
-                      دليل الأدوية
+                    <span className="shrink-0 px-2 py-0.5 rounded bg-ps-recessed text-ps-muted border border-ps-border text-[10px] font-bold">
+                      {t(locale, 'دليل الأدوية', 'Catalog')}
                     </span>
                   )}
                 </div>
 
-                {/* Distinguishing Metadata: Active Ingredient, Strength, Form, Package Size, Manufacturer, Barcode */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 font-semibold">
                   {item.activeIngredient && (
                     <span className="text-brand-800 font-bold">{item.activeIngredient}</span>
                   )}
                   {item.dosageForm && (
-                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-800">
+                    <span className="px-1.5 py-0.5 rounded bg-ps-recessed text-ps-navy border border-ps-border/70">
                       {item.dosageForm}
                     </span>
                   )}
                   {item.packageDescription && (
-                    <span className="px-1.5 py-0.2 rounded bg-brand-50 text-brand-900 border border-brand-100 ps-num">
+                    <span className="px-1.5 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 ps-num">
                       {item.packageDescription}
                     </span>
                   )}
                   {item.manufacturer && <span>• {item.manufacturer}</span>}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 ps-num">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-ps-muted ps-num">
                   <span className="inline-flex items-center gap-1">
                     <Barcode className="w-3 h-3 text-slate-400" />
-                    <span className="ps-code">{item.barcode || 'بدون باركود'}</span>
+                    <span className="ps-stamp">{item.barcode || '—'}</span>
                   </span>
 
                   {isExisting && item.existingProduct ? (
                     <span className="font-extrabold text-emerald-800">
-                      سعرك المحفوظ: {item.existingProduct.defaultBoxSalePrice} ج.م
+                      {t(locale, 'سعرك:', 'Saved price:')} {item.existingProduct.defaultBoxSalePrice}{' '}
+                      {t(locale, 'ج.م', 'EGP')}
                     </span>
                   ) : item.suggestedPublicPrice ? (
-                    <span className="font-bold text-slate-600">
-                      سعر استرشادي: {item.suggestedPublicPrice} ج.م
+                    <span className="font-bold text-ps-navy">
+                      {t(locale, 'استرشادي:', 'Ref price:')} {item.suggestedPublicPrice}{' '}
+                      {t(locale, 'ج.م', 'EGP')}
                     </span>
                   ) : null}
                 </div>
@@ -459,17 +473,24 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
           })}
 
           {!isLoading && hasSearchedCurrentQuery && results.length === 0 && (
-            <div className="p-3.5 text-center space-y-2 bg-slate-50/70">
+            <div className="p-3.5 text-center space-y-1.5 bg-ps-recessed">
               <div className="text-xs font-extrabold text-ps-navy">
-                لا توجد نتائج مطابقة لـ «{trimmedQuery}» في الدليل المتاح
+                {t(
+                  locale,
+                  `لا توجد نتائج مطابقة لـ «${trimmedQuery}» في الدليل المتاح`,
+                  `No matches for "${trimmedQuery}" in catalog`
+                )}
               </div>
               <p className="text-[11px] text-ps-muted">
-                يمكنك متابعة تسجيل الصنف يدوياً فوراً مع الاحتفاظ بالبيانات المكتوبة.
+                {t(
+                  locale,
+                  'يمكنك متابعة تسجيل الصنف يدوياً فوراً مع الاحتفاظ بالبيانات المكتوبة.',
+                  'Continue below to register this medicine manually.'
+                )}
               </p>
             </div>
           )}
 
-          {/* Always offer explicit Continue with Manual Entry option */}
           {hasSearchedCurrentQuery && (
             <button
               type="button"
@@ -480,10 +501,10 @@ export const SmartMedicineLookupBar: React.FC<SmartMedicineLookupBarProps> = ({
                 });
                 setIsOpen(false);
               }}
-              className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-brand-800 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full px-3.5 py-2.5 bg-ps-recessed hover:bg-slate-200/70 text-brand-800 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>متابعة الإدخال اليدوي في النموذج أدناه</span>
+              <span>{t(locale, 'متابعة الإدخال اليدوي في النموذج أدناه', 'Continue manual entry below')}</span>
             </button>
           )}
         </div>

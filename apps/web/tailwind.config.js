@@ -15,26 +15,27 @@ export default {
           300: '#5eead4',
           400: '#2dd4bf',
           500: '#14b8a6',
-          600: '#0d9488', // Official PharmaSwitch Teal
+          600: '#0d9488', // Official PharmaSwitch Teal (Dosage Band)
           700: '#0f766e',
-          800: '#115e59', // Official PharmaSwitch Deep Teal
+          800: '#115e59', // Official PharmaSwitch Deep Teal (Price Ink)
           900: '#134e4a',
           950: '#042f2e',
         },
         ps: {
-          navy: '#0f172a',     // Official PharmaSwitch Wordmark Navy
-          dark: '#0b1120',     // Official PharmaSwitch Dark Icon Navy
-          ground: '#f4f6f8',   // Calm Clinical Daylight Ground
-          surface: '#ffffff',  // Primary Work Surface
-          recessed: '#f8fafc', // Input & Subtle Group Ground
-          border: '#e2e8f0',   // Crisp 1px Structural Hairline
-          muted: '#64748b',    // Accessible Secondary Text
+          navy: '#0f172a',     // Primary Ink / Wordmark Navy
+          dark: '#0b1120',     // Masthead & Active Invoice Header Navy
+          ground: '#eef2f6',   // Cool Clinical Daylight Ground
+          surface: '#ffffff',  // Coated-Board Work Surface
+          recessed: '#f6f8fa', // Carton Flap / Input Well
+          border: '#cfd8e3',   // Crisp 1px Structural Rule
+          strong: '#b8c4d4',   // Emphasized Control / Stamp Border
+          muted: '#526277',    // High-Contrast Secondary Ink (AA+)
         },
       },
       boxShadow: {
-        'ps-card': '0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02)',
-        'ps-elevated': '0 8px 24px -4px rgba(11, 17, 32, 0.08), 0 2px 6px -1px rgba(11, 17, 32, 0.04)',
-        'ps-modal': '0 20px 44px -8px rgba(11, 17, 32, 0.24), 0 4px 12px -2px rgba(11, 17, 32, 0.1)',
+        'ps-card': '0 1px 2px rgba(11, 17, 32, 0.05)',
+        'ps-elevated': '0 8px 20px -6px rgba(11, 17, 32, 0.12), 0 2px 4px -1px rgba(11, 17, 32, 0.05)',
+        'ps-modal': '0 24px 48px -12px rgba(11, 17, 32, 0.28), 0 4px 12px -2px rgba(11, 17, 32, 0.12)',
       },
     },
   },

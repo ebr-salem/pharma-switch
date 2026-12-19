@@ -10,11 +10,12 @@
   --ps-teal-mint: #ccfbf1;
   --ps-navy: #0f172a;
   --ps-navy-deep: #0b1120;
-  --ps-ground: #f4f6f8;
+  --ps-ground: #eef2f6;
   --ps-surface: #ffffff;
-  --ps-recessed: #f8fafc;
-  --ps-border: #e2e8f0;
-  --ps-border-strong: #cbd5e1;
+  --ps-recessed: #f6f8fa;
+  --ps-border: #cfd8e3;
+  --ps-border-strong: #b8c4d4;
+  --ps-muted: #526277;
   --ps-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -43,7 +44,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Crisp keyboard & scanner accessibility ring */
   :focus-visible {
     outline: 2px solid var(--ps-teal);
     outline-offset: 2px;
@@ -51,36 +51,41 @@
 }
 
 @layer components {
-  /* Reusable PharmaSwitch Structural Surface */
+  /* Coated-board white structural module */
   .ps-card {
-    @apply bg-white border border-ps-border rounded-2xl shadow-ps-card;
+    @apply bg-white border border-ps-border rounded-xl shadow-ps-card;
   }
 
-  /* Standardized Accessible Form Input */
+  /* Recessed carton-flap well */
+  .ps-well {
+    @apply bg-ps-recessed border border-ps-border rounded-lg;
+  }
+
+  /* Standardized high-contrast form controls */
   .ps-input {
-    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-xl bg-ps-recessed border border-slate-300 text-ps-navy text-sm font-semibold placeholder:text-slate-400 placeholder:font-normal transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-lg bg-ps-recessed border border-ps-strong text-ps-navy text-sm font-semibold placeholder:text-slate-400 placeholder:font-normal transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
   }
 
   .ps-select {
-    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-xl bg-ps-recessed border border-slate-300 text-ps-navy text-sm font-bold transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-lg bg-ps-recessed border border-ps-strong text-ps-navy text-sm font-bold transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
   }
 
-  /* Primary Operational Action */
+  /* Primary Teal Dosage-Band Action */
   .ps-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
   /* Secondary Neutral Action */
   .ps-btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-ps-navy border border-slate-300 font-bold text-sm shadow-ps-card transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white hover:bg-ps-recessed active:bg-slate-100 text-ps-navy border border-ps-strong font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
-  /* Dark Navy Contrast Action */
+  /* Solid Deep Navy Masthead Action */
   .ps-btn-navy {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-ps-dark hover:bg-ps-navy text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-ps-dark hover:bg-ps-navy text-white font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
-  /* Tabular numerals & BiDi-safe codes */
+  /* Tabular numerals & BiDi-safe code primitives */
   .ps-num {
     font-variant-numeric: tabular-nums;
   }
@@ -91,18 +96,33 @@
     font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Signature Move: Stamped Lot / Expiry / Barcode Carton Flap Chip */
+  .ps-stamp {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-ps-recessed border border-ps-border text-[11px] font-semibold text-ps-navy leading-tight;
+  }
+
+  .ps-stamp-dark {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 leading-tight;
+  }
 }
 
-/* Safe-area utilities for mobile bottom bars & sheets */
 .safe-bottom {
-  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 .safe-sheet-bottom {
   padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
 }
 
-/* Hide horizontal scrollbar on filter strips while keeping touch scrolling */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -111,7 +131,6 @@
   scrollbar-width: none;
 }
 
-/* Subtle modal/sheet arrival (Impeccable motion craft: 220ms ease-out) */
 @keyframes psSheetIn {
   from {
     opacity: 0;
@@ -140,7 +159,6 @@
   animation: psSheetIn 220ms var(--ps-ease-out) both;
 }
 
-/* Respect Reduced Motion preference (Impeccable motion craft rule) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

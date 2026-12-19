@@ -22,10 +22,8 @@ import {
 } from 'lucide-react';
 import {
   allocateFefoForSale,
-  formatStockArabic,
   getAvailableUnitsForProduct,
   getPaymentMethodLabel,
-  getUnitLabelArabic,
   getUnitPriceFromBoxPrice,
   hasPermission,
   inspectProductBatches,
@@ -49,10 +47,17 @@ import {
   playSuccessChime,
 } from '../../infrastructure/scanner/audioFeedback';
 import { CameraScannerModal } from '../components/CameraScannerModal';
+import { BidiText } from '../components/BidiText';
 import { useApp } from '../context/AppContext';
+import {
+  formatMoney,
+  formatStockForLocale,
+  formatUnitForLocale,
+  t,
+} from '../i18n/teamTranslations';
 
 export const PosPage: React.FC = () => {
-  const { activePharmacy, activeUser, showToast } = useApp();
+  const { activePharmacy, activeUser, showToast, locale } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartDraftItem[]>([]);
   const [invoiceDiscount, setInvoiceDiscount] = useState<number>(0);
@@ -130,7 +135,6 @@ export const PosPage: React.FC = () => {
               isPinned: nextPinned,
             },
           });
-          // Clean up any stale local pin when unpinning globally
           if (!nextPinned && localPinsKey && localPinnedIds.includes(product.id)) {
             const nextLocal = localPinnedIds.filter((id) => id !== product.id);
             setLocalPinnedIds(nextLocal);
@@ -138,12 +142,12 @@ export const PosPage: React.FC = () => {
           }
           showToast(
             nextPinned
-              ? `تم تثبيت "${product.name}" في البيع السريع`
-              : `تم إلغاء تثبيت "${product.name}"`,
+              ? t(locale, `تم تثبيت "${product.name}" في البيع السريع`, `Pinned "${product.name}" to quick sale`)
+              : t(locale, `تم إلغاء تثبيت "${product.name}"`, `Unpinned "${product.name}"`),
             'success'
           );
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'تعذر تحديث التثبيت', 'error');
+          showToast(err instanceof Error ? err.message : t(locale, 'تعذر تحديث التثبيت', 'Failed to update pin'), 'error');
         }
         return;
       }
@@ -156,12 +160,12 @@ export const PosPage: React.FC = () => {
       localStorage.setItem(localPinsKey, JSON.stringify(nextLocal));
       showToast(
         nextPinned
-          ? `تم تثبيت "${product.name}" على جهازك`
-          : `تم إلغاء تثبيت "${product.name}"`,
+          ? t(locale, `تم تثبيت "${product.name}" على جهازك`, `Pinned "${product.name}" on this device`)
+          : t(locale, `تم إلغاء تثبيت "${product.name}"`, `Unpinned "${product.name}"`),
         'success'
       );
     },
-    [activePharmacy, activeUser, canEditCatalog, isProductPinned, localPinsKey, localPinnedIds, showToast]
+    [activePharmacy, activeUser, canEditCatalog, isProductPinned, localPinsKey, localPinnedIds, showToast, locale]
   );
 
   const recentSales =
@@ -193,11 +197,18 @@ export const PosPage: React.FC = () => {
         playErrorTone();
         if (inspection.totalExpiredBaseUnits > 0) {
           showToast(
-            `محظور البيع: "${product.name}" منتهي الصلاحية بالكامل على الرف!`,
+            t(
+              locale,
+              `محظور البيع: "${product.name}" منتهي الصلاحية بالكامل على الرف!`,
+              `Blocked: "${product.name}" is completely expired on shelf!`
+            ),
             'error'
           );
         } else {
-          showToast(`نفد رصيد "${product.name}" من المخزن.`, 'error');
+          showToast(
+            t(locale, `نفد رصيد "${product.name}" من المخزن.`, `"${product.name}" is out of stock.`),
+            'error'
+          );
         }
         setSearchQuery('');
         return;
@@ -221,7 +232,7 @@ export const PosPage: React.FC = () => {
             return next;
           } catch (err) {
             playErrorTone();
-            showToast(err instanceof Error ? err.message : 'الرصيد لا يكفي', 'error');
+            showToast(err instanceof Error ? err.message : t(locale, 'الرصيد لا يكفي', 'Insufficient stock'), 'error');
             return prev;
           }
         }
@@ -237,7 +248,7 @@ export const PosPage: React.FC = () => {
       });
       setSearchQuery('');
     },
-    [batchesByProduct, showToast]
+    [batchesByProduct, showToast, locale]
   );
 
   const handleBarcodeDetected = useCallback(
@@ -249,14 +260,16 @@ export const PosPage: React.FC = () => {
         setSearchQuery('');
       } else {
         playErrorTone();
-        showToast(`لم يتم العثور على صنف بالباركود: ${clean}`, 'error');
+        showToast(
+          t(locale, `لم يتم العثور على صنف بالباركود: ${clean}`, `No item found with barcode: ${clean}`),
+          'error'
+        );
         setSearchQuery('');
       }
     },
-    [products, addProductToCart, showToast]
+    [products, addProductToCart, showToast, locale]
   );
 
-  // Automatic External USB / Bluetooth Barcode Scanner Listener
   useHardwareBarcodeScanner(handleBarcodeDetected, !scannerOpen && !paymentModalOpen);
 
   const pinnedProducts = useMemo(
@@ -264,7 +277,6 @@ export const PosPage: React.FC = () => {
     [products, isProductPinned]
   );
 
-  // Filtered quick-pick catalog (pinned fast-movers always appear first when not searching)
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
@@ -287,7 +299,6 @@ export const PosPage: React.FC = () => {
       .slice(0, 14);
   }, [products, searchQuery, isProductPinned]);
 
-  // Compute live FEFO pricing for every cart line
   const evaluatedCart = useMemo(() => {
     return cart.map((item) => {
       const pBatches = batchesByProduct.get(item.product.id) ?? [];
@@ -314,11 +325,11 @@ export const PosPage: React.FC = () => {
           inspection,
           fefo: null,
           lineNet: 0,
-          error: err instanceof Error ? err.message : 'رصيد غير كافٍ',
+          error: err instanceof Error ? err.message : t(locale, 'رصيد غير كافٍ', 'Insufficient stock'),
         };
       }
     });
-  }, [cart, batchesByProduct]);
+  }, [cart, batchesByProduct, locale]);
 
   const cartSubtotal = useMemo(
     () => roundMoney(evaluatedCart.reduce((s, x) => s + x.lineNet, 0)),
@@ -363,18 +374,21 @@ export const PosPage: React.FC = () => {
         setIsSplitMode(false);
         setLastCompletedSale(sale);
         showToast(
-          `تم البيع بنجاح (${sale.receiptNumber}) — الإجمالي ${sale.totalAmount} ج.م`,
+          t(
+            locale,
+            `تم البيع بنجاح (${sale.receiptNumber}) — الإجمالي ${sale.totalAmount} ج.م`,
+            `Sale completed (${sale.receiptNumber}) — Total ${sale.totalAmount} EGP`
+          ),
           'success'
         );
       } catch (err) {
         playErrorTone();
-        showToast(err instanceof Error ? err.message : 'تعذر إتمام البيع', 'error');
+        showToast(err instanceof Error ? err.message : t(locale, 'تعذر إتمام البيع', 'Checkout failed'), 'error');
       }
     },
-    [activePharmacy, activeUser, cart, invoiceDiscount, showToast]
+    [activePharmacy, activeUser, cart, invoiceDiscount, showToast, locale]
   );
 
-  // Desktop keyboard shortcuts: F2 focus search, F9 instant cash checkout
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
@@ -399,34 +413,39 @@ export const PosPage: React.FC = () => {
         mode,
       });
       showToast(
-        mode === 'VOID' ? 'تم إلغاء الفاتورة وإرجاع الرصيد للمخزن' : 'تم تسجيل مرتجع العميل بنجاح',
+        mode === 'VOID'
+          ? t(locale, 'تم إلغاء الفاتورة وإرجاع الرصيد للمخزن', 'Invoice voided & stock restored')
+          : t(locale, 'تم تسجيل مرتجع العميل بنجاح', 'Customer return recorded'),
         'success'
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'فشلت العملية', 'error');
+      showToast(err instanceof Error ? err.message : t(locale, 'فشلت العملية', 'Operation failed'), 'error');
     }
   };
 
+  const currencyLabel = t(locale, 'ج.م', 'EGP');
+  const currencyShort = t(locale, 'ج', 'EGP');
+
   return (
-    <div className={`p-3 sm:p-5 max-w-6xl mx-auto ${cart.length > 0 ? 'pb-20 lg:pb-5' : ''}`}>
+    <div className={`p-3 sm:p-5 max-w-7xl mx-auto ${cart.length > 0 ? 'pb-24 lg:pb-6' : ''}`}>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
-        {/* Right Column (7 cols on Desktop): Instant Search, Camera Scan & Drug Touch Grid */}
-        <div className="lg:col-span-7 space-y-3.5">
-          {/* Top Camera Scan + Search + History Button */}
+        {/* Start Column (7 cols on Desktop): Scan Bar, Pinned Rack & Medicine Carton Grid */}
+        <div className="lg:col-span-7 space-y-3.5 min-w-0">
+          {/* Camera Scan + Search + History Bar */}
           <div className="flex gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
               className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
-              title="مسح الباركود بكاميرا الموبايل"
-              aria-label="مسح الباركود بالكاميرا"
+              title={t(locale, 'مسح الباركود بكاميرا الموبايل', 'Scan barcode with camera')}
+              aria-label={t(locale, 'مسح الباركود بالكاميرا', 'Scan barcode')}
             >
               <Camera className="w-5 h-5 shrink-0" />
-              <span className="hidden sm:inline">باركود</span>
+              <span className="hidden sm:inline">{t(locale, 'باركود', 'Scan')}</span>
             </button>
 
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 sm:w-5 sm:h-5 text-ps-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -448,24 +467,35 @@ export const PosPage: React.FC = () => {
                     } else if (filteredProducts.length === 0) {
                       e.preventDefault();
                       playErrorTone();
-                      showToast(`لا يوجد صنف مطابق للبحث: ${q}`, 'error');
+                      showToast(
+                        t(locale, `لا يوجد صنف مطابق للبحث: ${q}`, `No match for: ${q}`),
+                        'error'
+                      );
                       setSearchQuery('');
                     }
                   }
                 }}
-                placeholder="ابحث باسم الدواء، المادة الفعالة، أو الباركود..."
-                aria-label="البحث عن دواء أو باركود"
-                className="w-full min-h-[46px] pr-10 pl-9 py-2.5 rounded-xl bg-white border border-slate-300 shadow-ps-card text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
+                placeholder={t(
+                  locale,
+                  'ابحث باسم الدواء، المادة الفعالة، أو الباركود...',
+                  'Search trade name, active ingredient, or barcode...'
+                )}
+                aria-label={t(locale, 'البحث عن دواء أو باركود', 'Search medicine or barcode')}
+                className="w-full min-h-[46px] ps-10 pe-9 lg:pe-16 py-2.5 rounded-lg bg-white border border-ps-strong shadow-ps-card text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
               />
-              {searchQuery && (
+              {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  aria-label="مسح البحث"
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  aria-label={t(locale, 'مسح البحث', 'Clear search')}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy hover:bg-ps-recessed"
                 >
                   <X className="w-4 h-4" />
                 </button>
+              ) : (
+                <kbd className="hidden lg:inline-flex ps-stamp absolute end-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                  F2
+                </kbd>
               )}
             </div>
 
@@ -473,22 +503,27 @@ export const PosPage: React.FC = () => {
               type="button"
               onClick={() => setHistoryOpen(true)}
               className="ps-btn-secondary min-h-[46px] px-3 sm:px-3.5 shrink-0"
-              title="سجل الفواتير والمرتجعات"
-              aria-label="سجل الفواتير والمرتجعات"
+              title={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
+              aria-label={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
             >
-              <History className="w-5 h-5 shrink-0 text-slate-600" />
-              <span className="hidden sm:inline">المرتجعات</span>
+              <History className="w-5 h-5 shrink-0 text-ps-muted" />
+              <span className="hidden sm:inline">{t(locale, 'المرتجعات', 'Returns')}</span>
             </button>
           </div>
 
-          {/* Last Sale Quick Feedback Strip */}
+          {/* Last Sale Feedback Strip */}
           {lastCompletedSale && cart.length === 0 && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <div className="bg-emerald-50 border border-emerald-300 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 font-extrabold text-emerald-950 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="truncate ps-num">
-                  آخر فاتورة: <span className="ps-code">{lastCompletedSale.receiptNumber}</span> •{' '}
-                  {lastCompletedSale.totalAmount} ج.م
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="truncate ps-num flex items-center gap-1.5 flex-wrap">
+                  <span>{t(locale, 'آخر فاتورة:', 'Last sale:')}</span>
+                  <span className="ps-stamp bg-white border-emerald-300 text-emerald-900">
+                    {lastCompletedSale.receiptNumber}
+                  </span>
+                  <span>
+                    {lastCompletedSale.totalAmount} {currencyLabel}
+                  </span>
                 </span>
               </div>
               <button
@@ -496,19 +531,19 @@ export const PosPage: React.FC = () => {
                 onClick={() => setLastCompletedSale(null)}
                 className="text-emerald-800 hover:underline font-extrabold shrink-0"
               >
-                إخفاء
+                {t(locale, 'إخفاء', 'Hide')}
               </button>
             </div>
           )}
 
-          {/* Pinned Fast-Moving Medicines Strip (1-Tap Quick Sale) */}
+          {/* Pinned Fast-Movers Counter Rack */}
           {pinnedProducts.length > 0 && (
-            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-950">
-                  <Pin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                  <span>الأصناف المثبتة (بيع سريع بضغطة واحدة)</span>
-                  <span className="px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-950 text-[10px] ps-num">
+            <div className="ps-card p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-ps-navy">
+                  <Pin className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                  <span>{t(locale, 'الأصناف المثبتة (بيع سريع)', 'Pinned Fast-Movers')}</span>
+                  <span className="ps-stamp bg-brand-50 border-brand-200 text-brand-800">
                     {pinnedProducts.length}
                   </span>
                 </div>
@@ -523,28 +558,28 @@ export const PosPage: React.FC = () => {
                   return (
                     <div
                       key={`pin-${p.id}`}
-                      className={`inline-flex items-stretch rounded-lg border overflow-hidden text-xs shadow-sm ${
+                      className={`inline-flex items-stretch rounded-lg border overflow-hidden text-xs ${
                         out
-                          ? 'bg-slate-100 border-slate-300 opacity-70'
-                          : 'bg-white border-amber-300 hover:border-brand-500'
+                          ? 'bg-ps-recessed border-ps-border opacity-65'
+                          : 'bg-white border-ps-strong hover:border-brand-600'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => addProductToCart(p)}
-                        className="px-2.5 py-1.5 font-extrabold text-ps-navy hover:bg-brand-50/70 transition-colors inline-flex items-center gap-1.5"
+                        className="px-2.5 py-1.5 font-extrabold text-ps-navy hover:bg-brand-50 transition-colors inline-flex items-center gap-1.5"
                       >
                         <span className="max-w-[140px] truncate">{p.name}</span>
-                        <span className="text-[10px] font-black text-brand-700 ps-num">
-                          {activeBoxPrice} ج
+                        <span className="text-[11px] font-black text-brand-800 ps-num">
+                          {activeBoxPrice} {currencyShort}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => void togglePinProduct(p)}
-                        aria-label={`إلغاء تثبيت ${p.name}`}
-                        title="إلغاء التثبيت"
-                        className="px-1.5 border-r border-amber-200 text-amber-700 hover:bg-amber-100 hover:text-red-700 flex items-center justify-center transition-colors"
+                        aria-label={t(locale, `إلغاء تثبيت ${p.name}`, `Unpin ${p.name}`)}
+                        title={t(locale, 'إلغاء التثبيت', 'Unpin')}
+                        className="px-1.5 border-s border-ps-border text-ps-muted hover:bg-red-50 hover:text-red-700 flex items-center justify-center transition-colors"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -555,7 +590,7 @@ export const PosPage: React.FC = () => {
             </div>
           )}
 
-          {/* Fast 1-Tap Product Cards Grid */}
+          {/* Medicine Carton Quick-Pick Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {filteredProducts.map((product) => {
               const pBatches = batchesByProduct.get(product.id) ?? [];
@@ -570,71 +605,79 @@ export const PosPage: React.FC = () => {
               return (
                 <div
                   key={product.id}
-                  className={`rounded-xl border transition-all duration-150 flex flex-col justify-between overflow-hidden ${
+                  className={`rounded-xl border transition-colors flex flex-col justify-between overflow-hidden ${
                     isOnlyExpired
-                      ? 'bg-red-50/60 border-red-200'
+                      ? 'bg-red-50/60 border-red-400'
                       : isOutOfStock
-                        ? 'bg-slate-100/80 border-ps-border opacity-70'
+                        ? 'bg-ps-recessed border-ps-border opacity-70'
                         : inCart
-                          ? 'bg-brand-50/90 border-brand-600 ring-1 ring-brand-600 shadow-ps-card'
-                          : pinned
-                            ? 'bg-amber-50/30 border-amber-300 hover:border-brand-500 shadow-ps-card'
-                            : 'bg-white border-ps-border hover:border-brand-500 shadow-ps-card'
+                          ? 'bg-brand-50/65 border-brand-600 ring-1 ring-brand-600/30 shadow-ps-card'
+                          : 'bg-white border-ps-border hover:border-brand-600 shadow-ps-card'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => addProductToCart(product)}
-                    className="text-right p-3.5 pb-2.5 w-full active:scale-[0.99] transition-transform flex items-start justify-between gap-2.5"
+                    className="text-start p-3.5 pb-2.5 w-full flex items-start justify-between gap-2.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start gap-1.5 flex-wrap">
-                        <span className="font-extrabold text-sm text-ps-navy leading-snug line-clamp-2">
-                          {product.name}
-                        </span>
+                        <BidiText
+                          text={product.name}
+                          className="font-extrabold text-sm text-ps-navy leading-snug line-clamp-2"
+                        />
                         {inCart && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-brand-600 text-white text-[10px] font-extrabold shrink-0 ps-num">
-                            {inCart.unitQuantity} {getUnitLabelArabic(inCart.unitType)}
+                          <span className="px-1.5 py-0.5 rounded bg-brand-600 text-white text-[10px] font-extrabold shrink-0 ps-num">
+                            {inCart.unitQuantity} {formatUnitForLocale(inCart.unitType, locale)}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-ps-muted font-medium truncate mt-0.5">
+                      <div
+                        dir="auto"
+                        className="text-[11px] text-ps-muted font-semibold truncate mt-0.5"
+                      >
                         {product.activeIngredient}
                       </div>
                     </div>
 
-                    <div className="text-left shrink-0 ps-num">
-                      <div className="font-black text-base text-brand-800 leading-tight">
-                        {activeBoxPrice}{' '}
-                        <span className="text-[11px] font-bold text-slate-500">ج.م</span>
+                    <div className="text-end shrink-0 ps-num">
+                      <div className="font-black text-lg text-brand-800 leading-none">
+                        {formatMoney(activeBoxPrice, locale)}{' '}
+                        <span className="text-[11px] font-bold text-ps-muted">{currencyLabel}</span>
                       </div>
                       {product.allowStripSale && product.stripsPerBox > 1 && (
-                        <div className="text-[11px] text-slate-500 font-bold mt-0.5">
-                          الشريط: {getUnitPriceFromBoxPrice(product, activeBoxPrice, 'STRIP')} ج
+                        <div className="text-[11px] text-ps-muted font-bold mt-1">
+                          {t(locale, 'الشريط:', 'Strip:')}{' '}
+                          {getUnitPriceFromBoxPrice(product, activeBoxPrice, 'STRIP')} {currencyShort}
                         </div>
                       )}
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between gap-1.5 px-3.5 py-2 border-t border-slate-100 w-full flex-wrap">
+                  {/* Carton Flap Footer: Stock + Alerts + Pin */}
+                  <div className="flex items-center justify-between gap-1.5 px-3.5 py-2 bg-ps-recessed border-t border-ps-border/80 w-full flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       {isOnlyExpired ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-900 border border-red-200 text-[11px] font-extrabold">
-                          <Ban className="w-3 h-3 shrink-0" />
-                          <span>منتهي الصلاحية (محظور)</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 text-red-950 border-2 border-red-700 outline outline-1 outline-red-200 -outline-offset-4 text-[10px] font-black tracking-tight">
+                          <Ban className="w-3 h-3 shrink-0 text-red-700" />
+                          <span>{t(locale, 'منتهي الصلاحية', 'Expired (Blocked)')}</span>
                         </span>
                       ) : isOutOfStock ? (
-                        <span className="text-xs font-bold text-slate-400">غير متوفر بالمخزن</span>
+                        <span className="text-[11px] font-bold text-ps-muted">
+                          {t(locale, 'غير متوفر', 'Out of stock')}
+                        </span>
                       ) : (
-                        <span className="text-xs font-bold text-slate-700 ps-num">
-                          المتاح: {formatStockArabic(product, inspection.totalSellableBaseUnits)}
+                        <span className="text-[11px] font-bold text-ps-navy ps-num">
+                          {formatStockForLocale(product, inspection.totalSellableBaseUnits, locale)}
                         </span>
                       )}
 
                       {inspection.hasMultiplePrices && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-200 text-[10px] font-extrabold ps-num">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-extrabold ps-num">
                           <AlertTriangle className="w-3 h-3 shrink-0 text-amber-700" />
-                          <span>تسعيرتان ({inspection.distinctSalePrices.join(' / ')} ج)</span>
+                          <span>
+                            {inspection.distinctSalePrices.join(' / ')} {currencyShort}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -642,23 +685,27 @@ export const PosPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void togglePinProduct(product)}
-                      aria-label={pinned ? `إلغاء تثبيت ${product.name}` : `تثبيت ${product.name}`}
-                      title={pinned ? 'إلغاء التثبيت من البيع السريع' : 'تثبيت في البيع السريع'}
-                      className={`min-h-[28px] px-2 py-1 rounded-lg border text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                      aria-label={
                         pinned
-                          ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200'
-                          : 'bg-ps-recessed border-ps-border text-slate-600 hover:text-brand-800 hover:border-brand-300'
+                          ? t(locale, `إلغاء تثبيت ${product.name}`, `Unpin ${product.name}`)
+                          : t(locale, `تثبيت ${product.name}`, `Pin ${product.name}`)
+                      }
+                      title={pinned ? t(locale, 'إلغاء التثبيت', 'Unpin') : t(locale, 'تثبيت في البيع السريع', 'Pin to quick sale')}
+                      className={`min-h-[28px] px-2 py-1 rounded border text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                        pinned
+                          ? 'bg-ps-dark border-ps-dark text-white hover:bg-ps-navy'
+                          : 'bg-white border-ps-border text-ps-muted hover:text-brand-800 hover:border-brand-500'
                       }`}
                     >
                       {pinned ? (
                         <>
                           <PinOff className="w-3 h-3 shrink-0" />
-                          <span>مثبت</span>
+                          <span>{t(locale, 'مثبت', 'Pinned')}</span>
                         </>
                       ) : (
                         <>
                           <Pin className="w-3 h-3 shrink-0" />
-                          <span>تثبيت</span>
+                          <span>{t(locale, 'تثبيت', 'Pin')}</span>
                         </>
                       )}
                     </button>
@@ -670,29 +717,33 @@ export const PosPage: React.FC = () => {
             {filteredProducts.length === 0 && (
               <div className="sm:col-span-2 ps-card p-8 text-center space-y-1.5">
                 <div className="text-sm font-extrabold text-ps-navy">
-                  لا يوجد صنف مطابق للبحث «{searchQuery}»
+                  {t(locale, `لا يوجد صنف مطابق للبحث «${searchQuery}»`, `No medicine matches "${searchQuery}"`)}
                 </div>
                 <p className="text-xs text-ps-muted font-medium">
-                  يمكنك إضافته فوراً بالاسم والباركود من تبويب «المخزون والجرد».
+                  {t(
+                    locale,
+                    'يمكنك إضافته فوراً بالاسم والباركود من تبويب «المخزون والجرد».',
+                    'Add it instantly from the Inventory tab using smart lookup or barcode scan.'
+                  )}
                 </p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Left Column (5 cols on Desktop): Active Sale Invoice & 1-Tap Checkout */}
+        {/* End Column (5 cols on Desktop): Active Sale Invoice Carton */}
         <div
           ref={invoiceSectionRef}
           id="active-pos-invoice"
-          className="lg:col-span-5 bg-white rounded-2xl border border-ps-border shadow-ps-elevated overflow-hidden lg:sticky lg:top-20"
+          className="lg:col-span-5 ps-card shadow-ps-elevated overflow-hidden lg:sticky lg:top-[116px]"
         >
-          {/* Invoice Header */}
-          <div className="px-4 py-3.5 bg-ps-dark text-white flex items-center justify-between">
+          {/* Solid Deep Navy Invoice Header + Teal Dosage Band */}
+          <div className="px-4 py-3 bg-ps-dark text-white flex items-center justify-between gap-2">
             <div className="font-extrabold text-sm flex items-center gap-2">
               <Receipt className="w-4 h-4 text-brand-400 shrink-0" />
-              <span>فاتورة البيع الحالية</span>
+              <span>{t(locale, 'فاتورة البيع الحالية', 'Active Sale Invoice')}</span>
               {cart.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-brand-600 text-white text-xs font-extrabold ps-num">
+                <span className="px-2 py-0.5 rounded bg-brand-600 text-white text-xs font-extrabold ps-num">
                   {cart.length}
                 </span>
               )}
@@ -704,26 +755,31 @@ export const PosPage: React.FC = () => {
                   setCart([]);
                   setInvoiceDiscount(0);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-red-500/20 text-xs text-red-300 hover:text-red-200 font-bold flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-red-900/70 text-xs text-red-200 border border-slate-700 font-bold flex items-center gap-1 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>تفريغ</span>
+                <span>{t(locale, 'تفريغ', 'Clear')}</span>
               </button>
             )}
           </div>
+          <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
           {/* Cart Items */}
-          <div className="divide-y divide-slate-100 max-h-[54vh] overflow-y-auto">
+          <div className="divide-y divide-ps-border max-h-[52vh] overflow-y-auto bg-white">
             {evaluatedCart.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <div className="w-11 h-11 rounded-xl bg-ps-recessed border border-ps-border text-slate-400 flex items-center justify-center mx-auto">
+              <div className="p-8 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-lg bg-ps-recessed border border-ps-border text-ps-muted flex items-center justify-center mx-auto">
                   <Receipt className="w-5 h-5" />
                 </div>
-                <p className="text-sm font-extrabold text-slate-700">
-                  اضغط على أي دواء أو امسح الباركود لبدء البيع
+                <p className="text-sm font-extrabold text-ps-navy">
+                  {t(locale, 'اضغط على أي دواء أو امسح الباركود لبدء البيع', 'Tap any medicine or scan a barcode to start')}
                 </p>
                 <p className="text-xs text-ps-muted leading-relaxed max-w-xs mx-auto">
-                  الصرف يتم تلقائياً من التشغيلة الأقرب انتهاءً (FEFO) مع دعم تجزئة الشريط والقرص بلمسة واحدة.
+                  {t(
+                    locale,
+                    'الصرف يتم تلقائياً من التشغيلة الأقرب انتهاءً (FEFO) مع دعم تجزئة الشريط والقرص بلمسة واحدة.',
+                    'FEFO automatically dispatches the nearest-expiry batch with 1-tap box, strip, or piece fractioning.'
+                  )}
                 </p>
               </div>
             ) : (
@@ -739,34 +795,43 @@ export const PosPage: React.FC = () => {
                 return (
                   <div key={item.product.id} className="p-3.5 space-y-2.5 bg-white">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-1">
                         <div className="font-extrabold text-sm text-ps-navy leading-snug">
-                          {item.product.name}
+                          <BidiText text={item.product.name} />
                         </div>
+                        {/* Signature Move: Stamped FEFO Lot / Expiry Flap */}
                         {fefo && (
-                          <div className="text-[11px] text-ps-muted font-semibold mt-0.5 ps-num">
-                            تشغيلة FEFO:{' '}
-                            <span className="ps-code text-slate-700">
-                              {fefo.allocations.map((a) => a.batchNumber).join(' + ')}
-                            </span>{' '}
-                            • صلاحية{' '}
-                            <span className="ps-code">{fefo.allocations[0]?.expiryDate.slice(0, 7)}</span>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ps-muted font-semibold">
+                            <span>FEFO</span>
+                            <span className="ps-stamp">
+                              LOT {fefo.allocations.map((a) => a.batchNumber).join('+')}
+                            </span>
+                            <span className="ps-stamp">
+                              EXP {fefo.allocations[0]?.expiryDate.slice(0, 7)}
+                            </span>
                           </div>
                         )}
                       </div>
                       <button
                         type="button"
                         onClick={() => removeCartItem(item.product.id)}
-                        className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
-                        aria-label="حذف الصنف"
+                        className="w-8 h-8 flex items-center justify-center text-ps-muted hover:text-red-700 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
+                        aria-label={t(locale, 'حذف الصنف', 'Remove item')}
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    {/* 1-Tap Unit Fractioning Pills (علبة / شريط / قرص) */}
+                    {/* Signature Move: Dosage-Band Unit Switcher (علبة / شريط / قرص) */}
                     {units.length > 1 && (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div
+                        role="group"
+                        aria-label={t(locale, 'وحدة البيع', 'Dispensing unit')}
+                        className="grid gap-1 p-1 rounded-lg bg-ps-recessed border border-ps-border"
+                        style={{
+                          gridTemplateColumns: `repeat(${units.length}, minmax(0, 1fr))`,
+                        }}
+                      >
                         {units.map((u) => {
                           const uPrice = getUnitPriceFromBoxPrice(
                             item.product,
@@ -785,25 +850,31 @@ export const PosPage: React.FC = () => {
                                   unitQuantity: 1,
                                 }))
                               }
-                              className={`flex-1 min-w-[82px] min-h-[36px] py-1.5 px-2 rounded-lg text-xs font-extrabold border transition-colors ps-num ${
+                              className={`min-h-[36px] py-1.5 px-1.5 rounded-md text-[11px] sm:text-xs font-extrabold transition-colors ps-num ${
                                 selected
-                                  ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
-                                  : 'bg-ps-recessed text-slate-700 border-ps-border hover:bg-slate-100'
+                                  ? 'bg-brand-600 text-white'
+                                  : 'bg-white text-ps-navy border border-ps-border hover:border-brand-500'
                               }`}
                             >
-                              {u.label} ({uPrice} ج)
+                              {u.label} ({uPrice} {currencyShort})
                             </button>
                           );
                         })}
                       </div>
                     )}
 
-                    {/* Multi-Price Shelf Selector ("أزمة التسعيرتين") */}
+                    {/* Multi-Price Shelf Selector ("أزمة التسعيرتين") — Flat Full-Bleed Strip */}
                     {inspection.hasMultiplePrices && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-1.5">
+                      <div className="bg-amber-50 border-y border-amber-200 -mx-3.5 px-3.5 py-2.5 space-y-1.5">
                         <div className="text-[11px] font-extrabold text-amber-950 flex items-center gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                          <span>يوجد تسعيرتان على الرف — اختر السعر المكتوب على العلبة:</span>
+                          <span>
+                            {t(
+                              locale,
+                              'تسعيرتان على الرف — اختر السعر المكتوب على العلبة:',
+                              'Two shelf prices — pick the printed box price:'
+                            )}
+                          </span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {inspection.sellableBatches.map((b, bIdx) => {
@@ -820,14 +891,14 @@ export const PosPage: React.FC = () => {
                                     preferredBatchId: b.id,
                                   }))
                                 }
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ps-num ${
+                                className={`px-2.5 py-1.5 rounded-md text-[11px] font-extrabold border transition-colors ps-num ${
                                   isSelected
                                     ? 'bg-amber-600 text-white border-amber-700'
-                                    : 'bg-white text-amber-950 border-amber-300 hover:bg-amber-100/60'
+                                    : 'bg-white text-amber-950 border-amber-300 hover:bg-amber-100/70'
                                 }`}
                               >
-                                {b.salePricePerBox} ج.م ({b.batchNumber} •{' '}
-                                {formatStockArabic(item.product, b.quantityBaseUnits)})
+                                {b.salePricePerBox} {currencyLabel} ({b.batchNumber} •{' '}
+                                {formatStockForLocale(item.product, b.quantityBaseUnits, locale)})
                               </button>
                             );
                           })}
@@ -836,13 +907,13 @@ export const PosPage: React.FC = () => {
                     )}
 
                     {error && (
-                      <div className="text-xs font-extrabold text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
+                      <div className="text-xs font-extrabold text-red-800 bg-red-50 border border-red-300 px-3 py-2 rounded-lg">
                         {error}
                       </div>
                     )}
 
                     {/* Quantity Stepper + Line Total */}
-                    <div className="flex items-center justify-between pt-1">
+                    <div className="flex items-center justify-between pt-0.5">
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -852,15 +923,15 @@ export const PosPage: React.FC = () => {
                               unitQuantity: Math.max(1, prev.unitQuantity - 1),
                             }))
                           }
-                          aria-label="إنقاص الكمية"
-                          className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-ps-navy font-bold active:scale-95 transition-transform"
+                          aria-label={t(locale, 'إنقاص الكمية', 'Decrease quantity')}
+                          className="w-10 h-10 rounded-lg bg-ps-recessed hover:bg-slate-200 border border-ps-strong flex items-center justify-center text-ps-navy font-bold transition-colors"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="min-w-[4.25rem] text-center font-black text-base text-ps-navy ps-num">
+                        <span className="min-w-[4.5rem] text-center font-black text-base text-ps-navy ps-num">
                           {item.unitQuantity}{' '}
-                          <span className="text-xs font-bold text-slate-500">
-                            {getUnitLabelArabic(item.unitType)}
+                          <span className="text-xs font-bold text-ps-muted">
+                            {formatUnitForLocale(item.unitType, locale)}
                           </span>
                         </span>
                         <button
@@ -871,15 +942,17 @@ export const PosPage: React.FC = () => {
                               unitQuantity: prev.unitQuantity + 1,
                             }))
                           }
-                          aria-label="زيادة الكمية"
-                          className="w-10 h-10 rounded-xl bg-brand-100 hover:bg-brand-200 flex items-center justify-center text-brand-900 font-bold active:scale-95 transition-transform"
+                          aria-label={t(locale, 'زيادة الكمية', 'Increase quantity')}
+                          className="w-10 h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center font-bold transition-colors"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <div className="text-left ps-num">
-                        <div className="font-black text-base text-ps-navy">{lineNet} ج.م</div>
+                      <div className="text-end ps-num">
+                        <div className="font-black text-lg text-ps-navy">
+                          {lineNet} <span className="text-xs font-bold text-ps-muted">{currencyLabel}</span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -892,8 +965,8 @@ export const PosPage: React.FC = () => {
           {cart.length > 0 && (
             <div className="p-4 bg-ps-recessed border-t border-ps-border space-y-3">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <label htmlFor="pos-invoice-discount" className="font-extrabold text-slate-600">
-                  خصم على الفاتورة (ج.م):
+                <label htmlFor="pos-invoice-discount" className="font-extrabold text-ps-navy">
+                  {t(locale, `خصم الفاتورة (${currencyLabel}):`, `Invoice discount (${currencyLabel}):`)}
                 </label>
                 <input
                   id="pos-invoice-discount"
@@ -903,30 +976,40 @@ export const PosPage: React.FC = () => {
                   value={invoiceDiscount || ''}
                   onChange={(e) => setInvoiceDiscount(Math.max(0, Number(e.target.value || 0)))}
                   placeholder="0"
-                  className="w-24 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 text-center font-extrabold text-sm bg-white focus:outline-none focus:border-brand-600 ps-num"
+                  className="w-24 px-2.5 py-1.5 min-h-[38px] rounded-lg border border-ps-strong text-center font-extrabold text-sm bg-white focus:outline-none focus:border-brand-600 ps-num"
                 />
               </div>
 
-              <div className="flex items-baseline justify-between pt-0.5">
-                <span className="text-sm font-extrabold text-slate-700">الإجمالي المطلوب:</span>
-                <span className="text-2xl font-black text-brand-800 ps-num">
-                  {cartNetTotal} <span className="text-sm font-extrabold">ج.م</span>
+              <div className="flex items-baseline justify-between pt-2.5 border-t border-dashed border-ps-strong">
+                <span className="text-sm font-extrabold text-ps-navy">
+                  {t(locale, 'الإجمالي المطلوب:', 'Total Due:')}
+                </span>
+                <span className="text-3xl font-black text-brand-800 ps-num leading-none">
+                  {formatMoney(cartNetTotal, locale)}{' '}
+                  <span className="text-sm font-extrabold text-ps-muted">{currencyLabel}</span>
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                {/* 1-Tap Instant Cash Sale */}
                 <button
                   type="button"
                   disabled={hasCartErrors || !canSell}
                   onClick={() => void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])}
-                  className="sm:col-span-8 min-h-[48px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 ps-num"
+                  className="sm:col-span-8 min-h-[50px] py-3 px-3.5 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ps-num"
                 >
                   <Banknote className="w-5 h-5 shrink-0" />
-                  <span>تحصيل نقدي ({cartNetTotal} ج)</span>
+                  <span>
+                    {t(
+                      locale,
+                      `تحصيل نقدي (${formatMoney(cartNetTotal, locale)} ج)`,
+                      `Cash (${formatMoney(cartNetTotal, locale)} EGP)`
+                    )}
+                  </span>
+                  <kbd className="hidden lg:inline-flex px-1.5 py-0.5 rounded bg-brand-800/70 border border-brand-400/50 text-[10px] font-mono font-bold text-brand-50 leading-none">
+                    F9
+                  </kbd>
                 </button>
 
-                {/* InstaPay / Wallet / Visa / Split Payment */}
                 <button
                   type="button"
                   disabled={hasCartErrors || !canSell}
@@ -934,10 +1017,10 @@ export const PosPage: React.FC = () => {
                     setCashPart(String(Math.floor(cartNetTotal / 2)));
                     setPaymentModalOpen(true);
                   }}
-                  className="sm:col-span-4 min-h-[48px] py-2.5 px-3 rounded-xl bg-ps-dark hover:bg-ps-navy text-white font-extrabold text-xs flex sm:flex-col items-center justify-center gap-1.5 sm:gap-0.5 leading-tight transition-colors disabled:opacity-50"
+                  className="sm:col-span-4 min-h-[50px] py-2.5 px-3 rounded-lg bg-ps-dark hover:bg-ps-navy text-white font-extrabold text-xs flex sm:flex-col items-center justify-center gap-1.5 sm:gap-0.5 leading-tight transition-colors disabled:opacity-50"
                 >
                   <SplitSquareVertical className="w-4 h-4 text-brand-400 shrink-0" />
-                  <span>إنستاباي / تقسيم</span>
+                  <span>{t(locale, 'إنستاباي / تقسيم', 'Split / Digital')}</span>
                 </button>
               </div>
             </div>
@@ -945,25 +1028,25 @@ export const PosPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Floating Thumb Checkout Strip (visible only on <lg when cart has items) */}
+      {/* Mobile Floating Thumb Checkout Strip (<lg) — clear above bottom tab indicator */}
       {cart.length > 0 && (
-        <div className="lg:hidden fixed bottom-[64px] inset-x-2.5 z-20 bg-ps-dark text-white rounded-xl px-3 py-2.5 shadow-ps-elevated border border-slate-800 flex items-center justify-between gap-2">
+        <div className="lg:hidden fixed bottom-[76px] inset-x-2.5 z-20 bg-ps-dark text-white rounded-lg px-3 py-2.5 shadow-ps-elevated border border-slate-700 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() =>
               invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }
-            className="flex items-center gap-2 min-w-0 text-right"
+            className="flex items-center gap-2 min-w-0 text-start"
           >
-            <span className="px-2 py-0.5 rounded-md bg-brand-600 text-white text-xs font-black ps-num shrink-0">
+            <span className="px-2 py-0.5 rounded bg-brand-600 text-white text-xs font-black ps-num shrink-0">
               {cart.length}
             </span>
             <div className="min-w-0">
               <div className="text-xs font-extrabold text-white ps-num truncate">
-                الإجمالي: {cartNetTotal} ج.م
+                {t(locale, `الإجمالي: ${cartNetTotal} ج.م`, `Total: ${cartNetTotal} EGP`)}
               </div>
               <div className="text-[10px] text-brand-300 font-bold inline-flex items-center gap-0.5">
-                <span>مراجعة وتجزئة الأصناف</span>
+                <span>{t(locale, 'مراجعة وتجزئة الأصناف', 'Review & units')}</span>
                 <ChevronDown className="w-3 h-3" />
               </div>
             </div>
@@ -971,12 +1054,12 @@ export const PosPage: React.FC = () => {
 
           <button
             type="button"
-            disabled={hasCartErrors}
+            disabled={hasCartErrors || !canSell}
             onClick={() => void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])}
             className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0 disabled:opacity-50 ps-num"
           >
             <Banknote className="w-4 h-4 shrink-0" />
-            <span>تحصيل نقدي</span>
+            <span>{t(locale, 'تحصيل نقدي', 'Cash')}</span>
           </button>
         </div>
       )}
@@ -994,145 +1077,162 @@ export const PosPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="payment-modal-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3 id="payment-modal-title" className="font-extrabold text-base text-ps-navy ps-num">
-                دفع إلكتروني أو تقسيم ({cartNetTotal} ج.م)
+          <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border">
+            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 id="payment-modal-title" className="font-extrabold text-sm ps-num">
+                {t(
+                  locale,
+                  `دفع إلكتروني أو تقسيم (${cartNetTotal} ج.م)`,
+                  `Digital or Split Payment (${cartNetTotal} EGP)`
+                )}
               </h3>
               <button
                 type="button"
                 onClick={() => setPaymentModalOpen(false)}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
-            <div className="grid grid-cols-2 bg-slate-100 border border-ps-border p-1 rounded-xl text-xs font-extrabold">
-              <button
-                type="button"
-                onClick={() => setIsSplitMode(false)}
-                className={`min-h-[38px] py-2 rounded-lg transition-colors ${
-                  !isSplitMode ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                وسيلة دفع واحدة
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSplitMode(true)}
-                className={`min-h-[38px] py-2 rounded-lg transition-colors ${
-                  isSplitMode ? 'bg-white text-ps-navy shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                تقسيم (نقدي + إلكتروني)
-              </button>
-            </div>
-
-            {!isSplitMode ? (
-              <div className="space-y-3.5">
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'INSTAPAY', label: 'InstaPay' },
-                      { id: 'WALLET', label: 'محفظة موبايل' },
-                      { id: 'CARD', label: 'فيزا / كارت' },
-                    ] as { id: PaymentMethod; label: string }[]
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setPrimaryMethod(m.id)}
-                      className={`min-h-[58px] py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center justify-center gap-1 transition-colors ${
-                        primaryMethod === m.id
-                          ? 'border-brand-600 bg-brand-50 text-brand-900'
-                          : 'border-ps-border bg-white text-slate-700 hover:bg-ps-recessed'
-                      }`}
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      <span>{m.label}</span>
-                    </button>
-                  ))}
-                </div>
+            <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-4">
+              <div className="grid grid-cols-2 bg-ps-recessed border border-ps-border p-1 rounded-lg text-xs font-extrabold">
                 <button
                   type="button"
-                  onClick={() =>
-                    void executeCheckout([{ method: primaryMethod, amount: cartNetTotal }])
-                  }
-                  className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
+                  onClick={() => setIsSplitMode(false)}
+                  className={`min-h-[38px] py-2 rounded-md transition-colors ${
+                    !isSplitMode ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                  }`}
                 >
-                  تأكيد التحصيل ({cartNetTotal} ج.م - {primaryMethod})
+                  {t(locale, 'وسيلة دفع واحدة', 'Single method')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSplitMode(true)}
+                  className={`min-h-[38px] py-2 rounded-md transition-colors ${
+                    isSplitMode ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                  }`}
+                >
+                  {t(locale, 'تقسيم (نقدي + إلكتروني)', 'Split (Cash + Digital)')}
                 </button>
               </div>
-            ) : (
-              <div className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="split-cash-part"
-                    className="block text-xs font-extrabold text-slate-700 mb-1"
+
+              {!isSplitMode ? (
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'INSTAPAY', label: 'InstaPay' },
+                        { id: 'WALLET', label: t(locale, 'محفظة موبايل', 'Wallet') },
+                        { id: 'CARD', label: t(locale, 'فيزا / كارت', 'Card') },
+                      ] as { id: PaymentMethod; label: string }[]
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPrimaryMethod(m.id)}
+                        className={`min-h-[60px] py-2.5 px-2 rounded-lg border text-xs font-extrabold flex flex-col items-center justify-center gap-1 transition-colors ${
+                          primaryMethod === m.id
+                            ? 'border-brand-600 bg-brand-600 text-white'
+                            : 'border-ps-border bg-white text-ps-navy hover:bg-ps-recessed'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>{m.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void executeCheckout([{ method: primaryMethod, amount: cartNetTotal }])
+                    }
+                    className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
                   >
-                    المبلغ المدفوع نقداً (كاش):
-                  </label>
-                  <input
-                    id="split-cash-part"
-                    type="number"
-                    min={0}
-                    max={cartNetTotal}
-                    step="0.5"
-                    value={cashPart}
-                    onChange={(e) => setCashPart(e.target.value)}
-                    className="ps-input font-black text-base text-center ps-num"
-                  />
+                    {t(
+                      locale,
+                      `تأكيد التحصيل (${cartNetTotal} ج.م - ${primaryMethod})`,
+                      `Confirm Payment (${cartNetTotal} EGP - ${primaryMethod})`
+                    )}
+                  </button>
                 </div>
-                <div className="flex items-center justify-between text-xs font-extrabold bg-ps-recessed p-3 rounded-xl border border-ps-border">
-                  <span className="text-slate-600">المتبقي إلكترونياً:</span>
-                  <span className="text-base font-black text-brand-800 ps-num">
-                    {roundMoney(Math.max(0, cartNetTotal - Number(cashPart || 0)))} ج.م
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'INSTAPAY', label: 'InstaPay' },
-                      { id: 'WALLET', label: 'محفظة' },
-                      { id: 'CARD', label: 'فيزا' },
-                    ] as { id: PaymentMethod; label: string }[]
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setSecondMethod(m.id)}
-                      className={`min-h-[42px] py-2 rounded-xl border text-xs font-extrabold transition-colors ${
-                        secondMethod === m.id
-                          ? 'border-brand-600 bg-brand-50 text-brand-900'
-                          : 'border-ps-border bg-white text-slate-700 hover:bg-ps-recessed'
-                      }`}
+              ) : (
+                <div className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="split-cash-part"
+                      className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
-                      {m.label}
-                    </button>
-                  ))}
+                      {t(locale, 'المبلغ المدفوع نقداً (كاش):', 'Cash amount paid:')}
+                    </label>
+                    <input
+                      id="split-cash-part"
+                      type="number"
+                      min={0}
+                      max={cartNetTotal}
+                      step="0.5"
+                      value={cashPart}
+                      onChange={(e) => setCashPart(e.target.value)}
+                      className="ps-input font-black text-base text-center ps-num"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-extrabold ps-well p-3">
+                    <span className="text-ps-muted">
+                      {t(locale, 'المتبقي إلكترونياً:', 'Remaining digital:')}
+                    </span>
+                    <span className="text-base font-black text-brand-800 ps-num">
+                      {roundMoney(Math.max(0, cartNetTotal - Number(cashPart || 0)))} {currencyLabel}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'INSTAPAY', label: 'InstaPay' },
+                        { id: 'WALLET', label: t(locale, 'محفظة', 'Wallet') },
+                        { id: 'CARD', label: t(locale, 'فيزا', 'Card') },
+                      ] as { id: PaymentMethod; label: string }[]
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSecondMethod(m.id)}
+                        className={`min-h-[42px] py-2 rounded-lg border text-xs font-extrabold transition-colors ${
+                          secondMethod === m.id
+                            ? 'border-brand-600 bg-brand-600 text-white'
+                            : 'border-ps-border bg-white text-ps-navy hover:bg-ps-recessed'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cashVal = roundMoney(
+                        Math.min(cartNetTotal, Math.max(0, Number(cashPart || 0)))
+                      );
+                      const remVal = roundMoney(cartNetTotal - cashVal);
+                      const splits: PaymentSplit[] = [];
+                      if (cashVal > 0) splits.push({ method: 'CASH', amount: cashVal });
+                      if (remVal > 0) splits.push({ method: secondMethod, amount: remVal });
+                      void executeCheckout(splits);
+                    }}
+                    className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
+                  >
+                    {t(
+                      locale,
+                      `إتمام البيع المقسّم (${cartNetTotal} ج.م)`,
+                      `Complete Split Sale (${cartNetTotal} EGP)`
+                    )}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cashVal = roundMoney(
-                      Math.min(cartNetTotal, Math.max(0, Number(cashPart || 0)))
-                    );
-                    const remVal = roundMoney(cartNetTotal - cashVal);
-                    const splits: PaymentSplit[] = [];
-                    if (cashVal > 0) splits.push({ method: 'CASH', amount: cashVal });
-                    if (remVal > 0) splits.push({ method: secondMethod, amount: remVal });
-                    void executeCheckout(splits);
-                  }}
-                  className="ps-btn-primary w-full py-3.5 font-extrabold ps-num"
-                >
-                  إتمام البيع المقسّم ({cartNetTotal} ج.م)
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1143,56 +1243,55 @@ export const PosPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="recent-sales-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[88vh] flex flex-col">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-ps-border flex items-center justify-between shrink-0">
+          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[88vh] flex flex-col">
+            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center">
-                  <History className="w-4 h-4" />
-                </div>
-                <h3 id="recent-sales-title" className="font-extrabold text-base text-ps-navy">
-                  آخر المبيعات ومرتجعات العملاء
+                <History className="w-4 h-4 text-brand-400" />
+                <h3 id="recent-sales-title" className="font-extrabold text-sm">
+                  {t(locale, 'آخر المبيعات ومرتجعات العملاء', 'Recent Sales & Returns')}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
 
-            <div className="p-4 overflow-y-auto divide-y divide-slate-100 space-y-3 safe-sheet-bottom sm:pb-4">
+            <div className="p-4 overflow-y-auto divide-y divide-ps-border space-y-3 safe-sheet-bottom sm:pb-4">
               {recentSales.length === 0 ? (
                 <p className="text-center text-sm font-semibold text-ps-muted py-10">
-                  لا توجد مبيعات مسجلة بعد.
+                  {t(locale, 'لا توجد مبيعات مسجلة بعد.', 'No sales recorded yet.')}
                 </p>
               ) : (
                 recentSales.map((sale) => (
                   <div key={sale.id} className="pt-3 first:pt-0 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
-                        <span className="ps-code font-bold text-sm text-ps-navy bg-slate-100 px-2 py-0.5 rounded-md">
-                          {sale.receiptNumber}
-                        </span>
+                        <span className="ps-stamp font-bold">{sale.receiptNumber}</span>
                         <span className="text-xs text-ps-muted font-semibold">
-                          {new Date(sale.createdAt).toLocaleTimeString('ar-EG', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
+                          {new Date(sale.createdAt).toLocaleTimeString(
+                            locale === 'en' ? 'en-EG' : 'ar-EG',
+                            { hour: '2-digit', minute: '2-digit' }
+                          )}{' '}
                           • {sale.createdByUserName}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 ps-num">
                         <span className="font-black text-sm text-brand-800">
-                          {sale.totalAmount} ج.م
+                          {sale.totalAmount} {currencyLabel}
                         </span>
                         {sale.status !== 'COMPLETED' && (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-red-100 text-red-900 border border-red-200">
-                            {sale.status === 'RETURNED' ? 'مرتجع' : 'ملغاة'}
+                          <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-red-100 text-red-900 border border-red-300">
+                            {sale.status === 'RETURNED'
+                              ? t(locale, 'مرتجع', 'Returned')
+                              : t(locale, 'ملغاة', 'Voided')}
                           </span>
                         )}
                       </div>
@@ -1202,25 +1301,28 @@ export const PosPage: React.FC = () => {
                       {(sale.payments ?? []).map((p, idx) => (
                         <span
                           key={`${sale.id}-pay-${idx}`}
-                          className="px-2 py-0.5 rounded-md bg-brand-50 text-brand-900 border border-brand-100 text-[10px] font-extrabold ps-num"
+                          className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[10px] font-extrabold ps-num"
                         >
-                          {getPaymentMethodLabel(p.method, 'ar')}: {p.amount} ج.م
+                          {getPaymentMethodLabel(p.method, locale)}: {p.amount} {currencyLabel}
                         </span>
                       ))}
                       {sale.status !== 'COMPLETED' && sale.statusChangedByUserName && (
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
-                          {sale.status === 'VOIDED' ? 'أُلغيت بواسطة' : 'مرتجع بواسطة'}: {sale.statusChangedByUserName}
+                        <span className="px-2 py-0.5 rounded bg-ps-recessed text-ps-muted border border-ps-border text-[10px] font-bold">
+                          {sale.status === 'VOIDED'
+                            ? t(locale, 'أُلغيت بواسطة', 'Voided by')
+                            : t(locale, 'مرتجع بواسطة', 'Returned by')}
+                          : {sale.statusChangedByUserName}
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-600 font-medium leading-relaxed">
+                    <div className="text-xs text-slate-700 font-medium leading-relaxed">
                       {sale.items
                         .map(
                           (i) =>
-                            `${i.productName} (${i.unitQuantity} ${getUnitLabelArabic(i.unitType)})`
+                            `${i.productName} (${i.unitQuantity} ${formatUnitForLocale(i.unitType, locale)})`
                         )
-                        .join(' ، ')}
+                        .join(locale === 'en' ? ', ' : ' ، ')}
                     </div>
 
                     {sale.status === 'COMPLETED' && (canReturn || canVoid) && (
@@ -1229,19 +1331,19 @@ export const PosPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>مرتجع عميل</span>
+                            <span>{t(locale, 'مرتجع عميل', 'Customer Return')}</span>
                           </button>
                         )}
                         {canVoid && (
                           <button
                             type="button"
                             onClick={() => void handleReturnOrVoid(sale.id, 'VOID')}
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold transition-colors"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 text-xs font-extrabold transition-colors"
                           >
-                            إلغاء الفاتورة
+                            {t(locale, 'إلغاء الفاتورة', 'Void Invoice')}
                           </button>
                         )}
                       </div>

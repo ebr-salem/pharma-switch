@@ -56,16 +56,16 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
     <div className={`space-y-1 ${className}`}>
       <div
         dir="ltr"
-        className={`flex items-stretch rounded-xl border bg-white overflow-hidden transition-colors focus-within:ring-2 ${
+        className={`flex items-stretch rounded-lg border bg-white overflow-hidden transition-colors focus-within:ring-2 ${
           showError || showRequiredError
             ? 'border-red-400 focus-within:border-red-500 focus-within:ring-red-100'
             : validation.valid
-              ? 'border-emerald-400 focus-within:border-emerald-500 focus-within:ring-emerald-100'
-              : 'border-ps-border focus-within:border-brand-500 focus-within:ring-brand-100'
+              ? 'border-emerald-500 focus-within:border-emerald-600 focus-within:ring-emerald-100'
+              : 'border-ps-strong focus-within:border-brand-600 focus-within:ring-brand-600/20'
         }`}
       >
         {/* Fixed +20 Egyptian Country Prefix */}
-        <span className="inline-flex items-center px-2.5 bg-slate-100 border-r border-ps-border text-xs font-black text-ps-navy select-none ps-num shrink-0">
+        <span className="inline-flex items-center px-2.5 bg-ps-recessed border-r border-ps-border text-xs font-black text-ps-navy select-none ps-num shrink-0">
           +20
         </span>
 

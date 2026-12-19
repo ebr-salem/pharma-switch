@@ -101,45 +101,21 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
     : report.employees;
 
   return (
-    <div className="ps-card p-4 sm:p-5 space-y-4">
-      <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap pb-2.5 border-b border-slate-100">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-            <BarChart3 className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="font-extrabold text-base text-ps-navy">
-              {t(
-                locale,
-                'أداء الموظفين والمبيعات وطرق الدفع',
-                'Employee Sales & Payment Accountability'
-              )}
-            </h3>
-            <p className="text-xs text-ps-muted font-semibold">
-              {t(
-                locale,
-                'يعرض مبيعات كل موظف (بمن فيهم الموقوفون أو المزالون حفاظاً على التاريخ) وتوزيع طرق الدفع',
-                'Shows every employee’s sales (including suspended/archived) and payment method breakdown'
-              )}
-            </p>
-          </div>
+    <div className="ps-card overflow-hidden">
+      <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <BarChart3 className="w-4 h-4 text-brand-400 shrink-0" />
+          <h3 className="font-extrabold text-sm truncate">
+            {t(
+              locale,
+              'أداء الموظفين والمبيعات وطرق الدفع',
+              'Employee Sales & Payment Accountability'
+            )}
+          </h3>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedMemberId}
-            onChange={(e) => onSelectMemberId(e.target.value)}
-            className="ps-select text-xs min-h-[38px] py-1.5"
-          >
-            <option value="">{t(locale, 'كل الموظفين', 'All employees')}</option>
-            {report.employees.map((e) => (
-              <option key={e.userId} value={e.userId}>
-                {e.userName} {e.status !== 'ACTIVE' ? `(${e.status})` : ''}
-              </option>
-            ))}
-          </select>
-
-          <div className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-xl text-[11px] font-extrabold">
+          <div className="inline-flex bg-slate-800 border border-slate-700 p-0.5 rounded-lg text-[11px] font-extrabold">
             {(
               [
                 { id: 'TODAY', ar: 'اليوم', en: 'Today' },
@@ -152,8 +128,8 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                 key={opt.id}
                 type="button"
                 onClick={() => setPeriod(opt.id)}
-                className={`px-2.5 py-1 rounded-lg transition-colors ${
-                  period === opt.id ? 'bg-ps-dark text-white' : 'text-slate-600'
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  period === opt.id ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {locale === 'en' ? opt.en : opt.ar}
@@ -162,6 +138,30 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
           </div>
         </div>
       </div>
+      <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+
+      <div className="p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <p className="text-xs text-ps-muted font-semibold">
+            {t(
+              locale,
+              'يعرض مبيعات كل موظف (بمن فيهم الموقوفون أو المزالون حفاظاً على التاريخ) وتوزيع طرق الدفع',
+              'Shows every employee’s sales (including suspended/archived) and payment method breakdown'
+            )}
+          </p>
+          <select
+            value={selectedMemberId}
+            onChange={(e) => onSelectMemberId(e.target.value)}
+            className="ps-select text-xs min-h-[38px] py-1.5 sm:w-52 shrink-0"
+          >
+            <option value="">{t(locale, 'كل الموظفين', 'All employees')}</option>
+            {report.employees.map((e) => (
+              <option key={e.userId} value={e.userId}>
+                {e.userName} {e.status !== 'ACTIVE' ? `(${e.status})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
 
       {/* Period Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs ps-num">
@@ -326,7 +326,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                   className="py-2 flex items-center justify-between gap-2 flex-wrap text-xs ps-num"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="ps-code px-1.5 py-0.5 rounded bg-slate-100 font-bold">
+                    <span className="ps-stamp font-bold">
                       {s.receiptNumber}
                     </span>
                     <span className="text-[11px] text-ps-muted">
@@ -362,6 +362,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
           )}
         </div>
       )}
+      </div>
     </div>
   );
 };

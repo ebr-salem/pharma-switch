@@ -689,8 +689,8 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                   ) : null}
 
                   {member.hasPendingInvite && (
-                    <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-900 border border-indigo-200 inline-flex items-center gap-1">
-                      <KeyRound className="w-3 h-3" />
+                    <span className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 inline-flex items-center gap-1">
+                      <KeyRound className="w-3 h-3 text-brand-700" />
                       {t(locale, 'بانتظار التفعيل', 'Invite Pending')}
                     </span>
                   )}
@@ -796,11 +796,11 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
             onSubmit={handleCreateMember}
-            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
+            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-ps-border">
               <h3 className="font-extrabold text-base text-ps-navy">
@@ -926,11 +926,11 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
             onSubmit={handleSaveEdit}
-            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
+            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-ps-border">
               <h3 className="font-extrabold text-base text-ps-navy">
@@ -1051,9 +1051,9 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
+          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
             <h3 className="font-extrabold text-base text-ps-navy">
               {statusTarget.nextStatus === 'SUSPENDED'
                 ? t(locale, 'تأكيد إيقاف الحساب', 'Confirm Suspend Account')
@@ -1112,9 +1112,9 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
+          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
             <h3 className="font-extrabold text-base text-red-800">
               {t(locale, 'تأكيد الحذف النهائي للحساب', 'Confirm Permanent Deletion')}
             </h3>

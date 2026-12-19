@@ -102,20 +102,18 @@ export const PermissionCustomizationModal: React.FC<PermissionCustomizationModal
     <div
       role="dialog"
       aria-modal="true"
-      className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="ps-modal-panel bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-ps-modal border border-ps-border max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="ps-modal-panel bg-white w-full sm:max-w-2xl rounded-t-xl sm:rounded-xl shadow-ps-modal border border-ps-border max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-ps-border flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-ps-dark text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-              <Shield className="w-4 h-4" />
-            </div>
+            <Shield className="w-4 h-4 text-brand-400 shrink-0" />
             <div className="min-w-0">
-              <h3 className="font-extrabold text-sm sm:text-base text-ps-navy truncate">
+              <h3 className="font-extrabold text-sm truncate">
                 {t(locale, 'تخصيص صلاحيات', 'Customize Permissions')}: {member.name}
               </h3>
-              <p className="text-[11px] text-ps-muted font-semibold">
+              <p className="text-[11px] text-slate-300 font-semibold">
                 {roleLabel} •{' '}
                 {t(
                   locale,
@@ -130,7 +128,7 @@ export const PermissionCustomizationModal: React.FC<PermissionCustomizationModal
             type="button"
             onClick={onClose}
             aria-label={t(locale, 'إغلاق', 'Close')}
-            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
