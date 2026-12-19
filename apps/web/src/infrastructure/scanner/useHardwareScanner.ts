@@ -30,6 +30,10 @@ export function useHardwareBarcodeScanner(onBarcodeScanned: (barcode: string) =>
       }
 
       if (e.key === 'Enter') {
+        if (e.defaultPrevented) {
+          bufferRef.current = '';
+          return;
+        }
         if (bufferRef.current.length >= 5) {
           e.preventDefault();
           const code = bufferRef.current.trim();

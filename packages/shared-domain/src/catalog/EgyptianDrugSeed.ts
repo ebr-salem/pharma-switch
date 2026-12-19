@@ -9,6 +9,7 @@ import type {
   Supplier,
 } from '../entities/types.js';
 import { getBaseUnitsPerBox } from '../value-objects/UnitConversion.js';
+import { createPinVerifier } from '../security/PinCrypto.js';
 
 export interface CatalogSeedTemplate {
   key: string;
@@ -288,6 +289,8 @@ export function buildDemoPharmacyDataset(pharmacyId = 'demo-pharmacy-eg', refere
     username: 'owner',
     role: 'OWNER',
     pinCode: '1111',
+    pinVerifier: createPinVerifier('1111', '01010101010101010101010101010101').pinVerifier,
+    status: 'ACTIVE',
     active: true,
     createdAt: nowIso,
   };
@@ -295,10 +298,12 @@ export function buildDemoPharmacyDataset(pharmacyId = 'demo-pharmacy-eg', refere
   const staffUser: AppUser = {
     id: `${pharmacyId}-user-staff`,
     pharmacyId,
-    name: 'د. سارة علي (وردية مسائية)',
+    name: 'د. سارة علي (مدير الصيدلية)',
     username: 'sara',
-    role: 'PHARMACIST',
+    role: 'ADMIN',
     pinCode: '2222',
+    pinVerifier: createPinVerifier('2222', '02020202020202020202020202020202').pinVerifier,
+    status: 'ACTIVE',
     active: true,
     createdAt: nowIso,
   };
@@ -306,10 +311,12 @@ export function buildDemoPharmacyDataset(pharmacyId = 'demo-pharmacy-eg', refere
   const assistantUser: AppUser = {
     id: `${pharmacyId}-user-cashier`,
     pharmacyId,
-    name: 'محمد حسن (مساعد صيدلي)',
+    name: 'محمد حسن (موظف كاشير)',
     username: 'mohamed',
-    role: 'ASSISTANT',
+    role: 'STAFF',
     pinCode: '3333',
+    pinVerifier: createPinVerifier('3333', '03030303030303030303030303030303').pinVerifier,
+    status: 'ACTIVE',
     active: true,
     createdAt: nowIso,
   };

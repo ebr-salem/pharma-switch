@@ -12,6 +12,7 @@
     "build:api": "npm --workspace=@pharma/api run build",
     "build:web": "npm --workspace=@pharma/web run build",
     "build": "npm run build:domain && npm run build:api && npm run build:web",
-    "test": "npm --workspace=@pharma/shared-domain run test"
+    "test": "npm --workspace=@pharma/shared-domain run test",
+    "test:all": "npm test && npm --workspace=@pharma/api run test"
   }
 }

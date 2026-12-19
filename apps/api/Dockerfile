@@ -23,6 +23,7 @@ COPY --from=builder --chown=node:node /app/packages/shared-domain/package.json .
 COPY --from=builder --chown=node:node /app/packages/shared-domain/dist ./packages/shared-domain/dist
 COPY --from=builder --chown=node:node /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
+COPY --chown=node:node apps/api/data ./apps/api/data
 
 USER node
 EXPOSE 4000

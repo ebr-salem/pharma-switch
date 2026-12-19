@@ -1,48 +1,94 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   Ban,
   Boxes,
   Camera,
+  Check,
+  CheckCircle2,
   ClipboardCheck,
   Edit3,
+  PackagePlus,
   Plus,
   Search,
+  Sparkles,
+  Truck,
   X,
 } from 'lucide-react';
 import {
   baseUnitsToEquivalentBoxes,
+  buildSearchableViewForPharmacyProduct,
   daysUntilExpiry,
   formatStockArabic,
   getBaseUnitsPerBox,
+  hasAnyPermission,
+  hasPermission,
   inspectProductBatches,
+  parseScannedBarcode,
+  scoreCatalogItemForQuery,
   type AdjustmentReason,
   type Batch,
+  type ParsedBarcodeResult,
   type Product,
+  type UnifiedMedicineSearchResult,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
 import { CameraScannerModal } from '../components/CameraScannerModal';
+import { SmartMedicineLookupBar } from '../components/SmartMedicineLookupBar';
 import { useApp } from '../context/AppContext';
 
 type FilterMode = 'ALL' | 'LOW_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'MULTI_PRICE';
 
+function defaultOneYearAheadIso(): string {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export const InventoryPage: React.FC = () => {
-  const { activePharmacy, activeUser, showToast } = useApp();
+  const { activePharmacy, activeUser, setActiveTab, showToast } = useApp();
+  const canEditCatalog = activeUser ? hasPermission(activeUser, 'CATALOG_EDIT') : false;
+  const canAdjustInventory = activeUser ? hasPermission(activeUser, 'INVENTORY_ADJUST') : false;
+  const canAddStock = activeUser
+    ? hasAnyPermission(activeUser, ['INVENTORY_ADJUST', 'CATALOG_EDIT'])
+    : false;
+  const canSeeCost = activeUser
+    ? hasAnyPermission(activeUser, ['VIEW_PROFIT_NUMBERS', 'PURCHASE_CREATE'])
+    : false;
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('ALL');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [modalScannerOpen, setModalScannerOpen] = useState(false);
 
-  // Add/Edit Product Modal
+  // Add/Edit Product Modal (Preserves all 12 MVP Medicine & Initial Stock fields)
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
+  const [initialLookupSeed, setInitialLookupSeed] = useState('');
   const [openingBoxes, setOpeningBoxes] = useState('0');
-  const [openingExpiry, setOpeningExpiry] = useState(() => {
-    const d = new Date();
-    d.setUTCFullYear(d.getUTCFullYear() + 1);
-    return d.toISOString().slice(0, 10);
-  });
+  const [openingExpiry, setOpeningExpiry] = useState(defaultOneYearAheadIso);
   const [openingNetCost, setOpeningNetCost] = useState('');
+  const [openingBatchNumber, setOpeningBatchNumber] = useState('');
+
+  // Field Ownership & Catalog Provenance State (Section 10)
+  const [pharmacistEditedFields, setPharmacistEditedFields] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [suggestedCatalogPrice, setSuggestedCatalogPrice] = useState<number | null>(null);
+  const [catalogFilledNotice, setCatalogFilledNotice] = useState<{
+    sourceLabel: string;
+    packageReliable: boolean;
+  } | null>(null);
+
+  // Scenario B: Recognized Existing Pharmacy Product inside the Medicine Entry Workflow
+  const [recognizedExistingProduct, setRecognizedExistingProduct] = useState<{
+    product: Product;
+    catalogRefPrice: number | null;
+  } | null>(null);
+  const [addStockBoxes, setAddStockBoxes] = useState('1');
+  const [addStockNetCost, setAddStockNetCost] = useState('');
+  const [addStockExpiry, setAddStockExpiry] = useState(defaultOneYearAheadIso);
+  const [addStockBatchNum, setAddStockBatchNum] = useState('');
 
   // Quick Stocktake / Adjustment Modal
   const [adjustTarget, setAdjustTarget] = useState<{ product: Product; batch: Batch } | null>(null);
@@ -79,6 +125,7 @@ export const InventoryPage: React.FC = () => {
         (b) => daysUntilExpiry(b.expiryDate) <= 90
       );
       const hasExpired = inspection.expiredBatches.length > 0;
+      const searchableView = buildSearchableViewForPharmacyProduct(product);
       return {
         product,
         pBatches,
@@ -87,6 +134,7 @@ export const InventoryPage: React.FC = () => {
         isLowStock,
         hasNearExpiry,
         hasExpired,
+        searchableView,
       };
     });
   }, [products, batches]);
@@ -103,15 +151,19 @@ export const InventoryPage: React.FC = () => {
   );
 
   const rows = useMemo(() => {
+    const q = search.trim();
     return allEvaluatedRows.filter((r) => {
-      const q = search.trim().toLowerCase();
-      if (
-        q &&
-        !r.product.name.toLowerCase().includes(q) &&
-        !r.product.activeIngredient.toLowerCase().includes(q) &&
-        !r.product.barcode.includes(q)
-      ) {
-        return false;
+      if (q) {
+        const qLower = q.toLowerCase();
+        const directSubstring =
+          r.product.name.toLowerCase().includes(qLower) ||
+          r.product.activeIngredient.toLowerCase().includes(qLower) ||
+          r.product.barcode.includes(q);
+        const intelligentMatch =
+          directSubstring || scoreCatalogItemForQuery(q, r.searchableView) !== null;
+        if (!intelligentMatch) {
+          return false;
+        }
       }
       if (filterMode === 'LOW_STOCK') return r.isLowStock;
       if (filterMode === 'NEAR_EXPIRY') return r.hasNearExpiry;
@@ -121,27 +173,187 @@ export const InventoryPage: React.FC = () => {
     });
   }, [allEvaluatedRows, search, filterMode]);
 
-  const openNewProductModal = (prefillBarcode = '') => {
+  const markFieldEditedByPharmacist = useCallback((field: string) => {
+    setPharmacistEditedFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  }, []);
+
+  const openNewProductModal = useCallback((prefillBarcodeOrQuery = '') => {
+    const parsed = parseScannedBarcode(prefillBarcodeOrQuery);
+    setRecognizedExistingProduct(null);
+    setPharmacistEditedFields(new Set());
+    setSuggestedCatalogPrice(null);
+    setCatalogFilledNotice(null);
+    setInitialLookupSeed(prefillBarcodeOrQuery);
+
     setEditingProduct({
       name: '',
       activeIngredient: '',
       manufacturer: '',
       category: 'أدوية عامة',
-      barcode: prefillBarcode,
-      stripsPerBox: 2,
-      piecesPerStrip: 10,
-      allowStripSale: true,
+      barcode: parsed.isBarcode ? parsed.primaryBarcode : '',
+      stripsPerBox: 1,
+      piecesPerStrip: 1,
+      allowStripSale: false,
       allowPieceSale: false,
-      defaultBoxSalePrice: 50,
+      defaultBoxSalePrice: undefined,
       reorderLevelBoxes: 3,
     });
     setOpeningBoxes('0');
-    setOpeningNetCost('40');
+    setOpeningNetCost('');
+    setOpeningExpiry(parsed.expiryDate ?? defaultOneYearAheadIso());
+    setOpeningBatchNumber(parsed.batchNumber ?? '');
+  }, []);
+
+  const openExistingProductStockEntry = useCallback(
+    (product: Product, catalogRefPrice: number | null = null, parsedScan?: ParsedBarcodeResult) => {
+      const prodBatches = batches.filter((b) => b.productId === product.id);
+      const latestCost =
+        prodBatches.length > 0 ? String(prodBatches[prodBatches.length - 1].netCostPerBox) : '';
+
+      setRecognizedExistingProduct({ product, catalogRefPrice });
+      setAddStockBoxes('1');
+      setAddStockNetCost(latestCost);
+      setAddStockExpiry(parsedScan?.expiryDate ?? defaultOneYearAheadIso());
+      setAddStockBatchNum(parsedScan?.batchNumber ?? '');
+      // Ensure modal container is open
+      setEditingProduct((prev) => prev ?? { ...product });
+    },
+    [batches]
+  );
+
+  const handleSelectSmartSuggestion = useCallback(
+    (result: UnifiedMedicineSearchResult, parsedScan?: ParsedBarcodeResult) => {
+      // Scenario B: Product already exists in this pharmacy -> recognize it & offer stock addition without duplicating!
+      if (result.existingProduct) {
+        openExistingProductStockEntry(
+          result.existingProduct,
+          result.suggestedPublicPrice,
+          parsedScan
+        );
+        return;
+      }
+
+      // Scenario A: New medicine from Central Catalog -> populate verified Central Product Information ONLY,
+      // never overwrite pharmacist-edited fields, and keep selling price as an explicit suggestion for confirmation!
+      setRecognizedExistingProduct(null);
+
+      setEditingProduct((prev) => {
+        const base = prev ?? {};
+        const next: Partial<Product> = { ...base };
+
+        if (result.catalogItem?.id) {
+          next.catalogId = result.catalogItem.id;
+        }
+        if (!pharmacistEditedFields.has('name') || !base.name?.trim()) {
+          next.name = result.displayName;
+        }
+        if (!pharmacistEditedFields.has('activeIngredient') || !base.activeIngredient?.trim()) {
+          next.activeIngredient = result.activeIngredient;
+        }
+        if (!pharmacistEditedFields.has('barcode') || !base.barcode?.trim()) {
+          next.barcode =
+            result.barcode ||
+            (parsedScan?.isBarcode ? parsedScan.primaryBarcode : base.barcode ?? '');
+        }
+        next.manufacturer = result.manufacturer || base.manufacturer || '';
+        next.category = result.category || base.category || 'أدوية عامة';
+
+        // Package structure populated ONLY when reliable and untouched by pharmacist
+        if (
+          result.packageReliable &&
+          result.stripsPerBox !== null &&
+          result.piecesPerStrip !== null
+        ) {
+          if (!pharmacistEditedFields.has('stripsPerBox')) {
+            next.stripsPerBox = result.stripsPerBox;
+          }
+          if (!pharmacistEditedFields.has('piecesPerStrip')) {
+            next.piecesPerStrip = result.piecesPerStrip;
+          }
+        }
+
+        return next;
+      });
+
+      // Extract GS1 DataMatrix expiry / batch if scanned from physical box and untouched
+      if (parsedScan?.expiryDate && !pharmacistEditedFields.has('openingExpiry')) {
+        setOpeningExpiry(parsedScan.expiryDate);
+      }
+      if (parsedScan?.batchNumber) {
+        setOpeningBatchNumber(parsedScan.batchNumber);
+      }
+
+      setSuggestedCatalogPrice(result.suggestedPublicPrice);
+      setCatalogFilledNotice({
+        sourceLabel: result.displayName,
+        packageReliable: result.packageReliable,
+      });
+    },
+    [openExistingProductStockEntry, pharmacistEditedFields]
+  );
+
+  const handleContinueManualEntry = useCallback(
+    ({ rawQuery, parsedBarcode }: { rawQuery: string; parsedBarcode: ParsedBarcodeResult }) => {
+      setRecognizedExistingProduct(null);
+      setEditingProduct((prev) => {
+        const base = prev ?? {};
+        const next = { ...base };
+        if (parsedBarcode.isBarcode) {
+          if (!pharmacistEditedFields.has('barcode') || !base.barcode?.trim()) {
+            next.barcode = parsedBarcode.primaryBarcode;
+          }
+        } else if (rawQuery && (!pharmacistEditedFields.has('name') || !base.name?.trim())) {
+          next.name = rawQuery;
+        }
+        return next;
+      });
+      if (parsedBarcode.expiryDate && !pharmacistEditedFields.has('openingExpiry')) {
+        setOpeningExpiry(parsedBarcode.expiryDate);
+      }
+      if (parsedBarcode.batchNumber) {
+        setOpeningBatchNumber(parsedBarcode.batchNumber);
+      }
+    },
+    [pharmacistEditedFields]
+  );
+
+  const closeProductModal = () => {
+    setEditingProduct(null);
+    setRecognizedExistingProduct(null);
+    setSuggestedCatalogPrice(null);
+    setCatalogFilledNotice(null);
+    setInitialLookupSeed('');
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePharmacy || !activeUser || !editingProduct) return;
+
+    // Duplicate barcode check before creating a brand-new product: recognize existing pharmacy product gracefully
+    const cleanBc = (editingProduct.barcode ?? '').trim();
+    if (!editingProduct.id && cleanBc) {
+      const existingByBc = products.find((p) => p.barcode.trim() === cleanBc);
+      if (existingByBc) {
+        openExistingProductStockEntry(existingByBc, suggestedCatalogPrice);
+        showToast(
+          `هذا الباركود مسجل بالفعل للصنف "${existingByBc.name}" — يمكنك إضافة رصيد له مباشرة.`,
+          'info'
+        );
+        return;
+      }
+    }
+
+    const sellingPrice = Number(editingProduct.defaultBoxSalePrice ?? 0);
+    if (!Number.isFinite(sellingPrice) || sellingPrice < 0.5) {
+      showToast('يرجى إدخال أو اعتماد سعر بيع العلبة للجمهور (ج.م).', 'error');
+      return;
+    }
+
     try {
       const openBoxesNum = Math.max(0, Number(openingBoxes || 0));
       await OfflinePharmacyService.upsertProduct({
@@ -149,33 +361,62 @@ export const InventoryPage: React.FC = () => {
         user: activeUser,
         product: {
           id: editingProduct.id,
+          catalogId: editingProduct.catalogId,
           name: editingProduct.name ?? '',
           activeIngredient: editingProduct.activeIngredient ?? '',
           manufacturer: editingProduct.manufacturer ?? '',
           category: editingProduct.category ?? 'عام',
-          barcode: editingProduct.barcode ?? '',
+          barcode: cleanBc,
           stripsPerBox: Number(editingProduct.stripsPerBox || 1),
           piecesPerStrip: Number(editingProduct.piecesPerStrip || 1),
           allowStripSale: Boolean(editingProduct.allowStripSale),
           allowPieceSale: Boolean(editingProduct.allowPieceSale),
-          defaultBoxSalePrice: Number(editingProduct.defaultBoxSalePrice || 0),
-          reorderLevelBoxes: Number(editingProduct.reorderLevelBoxes || 0),
+          defaultBoxSalePrice: sellingPrice,
+          reorderLevelBoxes: Number(editingProduct.reorderLevelBoxes ?? 3),
+          ...(editingProduct.isPinned ? { isPinned: true } : {}),
         },
         openingBatch:
           !editingProduct.id && openBoxesNum > 0
             ? {
                 boxes: openBoxesNum,
                 expiryDate: openingExpiry,
-                netCostPerBox:
-                  Number(openingNetCost || 0) ||
-                  Number(editingProduct.defaultBoxSalePrice || 0) * 0.8,
+                batchNumber: openingBatchNumber || undefined,
+                netCostPerBox: Number(openingNetCost || 0) || sellingPrice * 0.8,
               }
             : undefined,
       });
-      setEditingProduct(null);
+      closeProductModal();
       showToast('تم حفظ بيانات الصنف بنجاح', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر حفظ الصنف', 'error');
+    }
+  };
+
+  const handleAddStockForExistingProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePharmacy || !activeUser || !recognizedExistingProduct) return;
+
+    try {
+      const boxesNum = Math.max(0, Math.floor(Number(addStockBoxes || 0)));
+      const costNum = addStockNetCost.trim() ? Number(addStockNetCost) : undefined;
+
+      const batch = await OfflinePharmacyService.addStockToExistingProduct({
+        pharmacyId: activePharmacy.id,
+        user: activeUser,
+        productId: recognizedExistingProduct.product.id,
+        additionalBoxes: boxesNum,
+        expiryDate: addStockExpiry,
+        netCostPerBox: costNum,
+        batchNumber: addStockBatchNum.trim() || undefined,
+      });
+
+      closeProductModal();
+      showToast(
+        `تمت إضافة ${boxesNum} علبة لرصيد "${recognizedExistingProduct.product.name}" (تشغيلة ${batch.batchNumber}) بنجاح!`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إضافة الرصيد', 'error');
     }
   };
 
@@ -203,6 +444,12 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
+  const recognizedInspection = useMemo(() => {
+    if (!recognizedExistingProduct) return null;
+    const pBatches = batches.filter((b) => b.productId === recognizedExistingProduct.product.id);
+    return inspectProductBatches(pBatches);
+  }, [recognizedExistingProduct, batches]);
+
   return (
     <div className="p-3 sm:p-5 max-w-6xl mx-auto space-y-4">
       {/* Top Search & Action Bar — Responsive from 320px to 1440px */}
@@ -213,7 +460,7 @@ export const InventoryPage: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث في المخزن بالاسم أو المادة الفعالة أو الباركود..."
+            placeholder="بحث في المخزن بالاسم (عربي/إنجليزي) أو المادة الفعالة أو الباركود..."
             className="w-full min-h-[44px] pr-10 pl-9 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal shadow-ps-card focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
           />
           {search && (
@@ -237,14 +484,16 @@ export const InventoryPage: React.FC = () => {
             <Camera className="w-4 h-4 shrink-0" />
             <span>بحث بباركود</span>
           </button>
-          <button
-            type="button"
-            onClick={() => openNewProductModal()}
-            className="ps-btn-primary text-xs sm:text-sm px-4"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>صنف جديد</span>
-          </button>
+          {canEditCatalog && (
+            <button
+              type="button"
+              onClick={() => openNewProductModal()}
+              className="ps-btn-primary text-xs sm:text-sm px-4"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>صنف جديد</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -325,22 +574,41 @@ export const InventoryPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                  <div className="text-right sm:text-left ps-num">
+                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+                  <div className="text-right sm:text-left ps-num ml-1">
                     <div className="text-[11px] text-ps-muted font-bold">الرصيد الصالح للبيع</div>
                     <div className="text-sm sm:text-base font-black text-brand-800">
                       {formatStockArabic(product, inspection.totalSellableBaseUnits)}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingProduct(product)}
-                    className="min-h-[38px] px-2.5 py-2 rounded-xl bg-ps-recessed hover:bg-slate-200/70 border border-ps-border text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                    title="تعديل بيانات الصنف"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span className="sm:hidden">تعديل</span>
-                  </button>
+                  {canAddStock && (
+                    <button
+                      type="button"
+                      onClick={() => openExistingProductStockEntry(product)}
+                      className="min-h-[38px] px-2.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand-900 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
+                      title="إضافة رصيد لهذا الصنف"
+                    >
+                      <PackagePlus className="w-3.5 h-3.5 text-brand-700" />
+                      <span>+ رصيد</span>
+                    </button>
+                  )}
+                  {canEditCatalog && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecognizedExistingProduct(null);
+                        setSuggestedCatalogPrice(null);
+                        setCatalogFilledNotice(null);
+                        setPharmacistEditedFields(new Set());
+                        setEditingProduct(product);
+                      }}
+                      className="min-h-[38px] px-2.5 py-2 rounded-xl bg-ps-recessed hover:bg-slate-200/70 border border-ps-border text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                      title="تعديل بيانات الصنف"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span className="sm:hidden">تعديل</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -382,35 +650,37 @@ export const InventoryPage: React.FC = () => {
                         </div>
                         <div className="text-[11px] text-slate-600 font-semibold">
                           صلاحية: <span className="ps-code">{b.expiryDate}</span> • بيع:{' '}
-                          <strong className="text-ps-navy">{b.salePricePerBox} ج</strong> • تكلفة:{' '}
-                          {b.netCostPerBox} ج
+                          <strong className="text-ps-navy">{b.salePricePerBox} ج</strong>
+                          {canSeeCost ? ` • تكلفة: ${b.netCostPerBox} ج` : ''}
                         </div>
                         <div className="font-black text-brand-900">
                           الكمية: {formatStockArabic(product, b.quantityBaseUnits)}
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const basePerBox = getBaseUnitsPerBox(product);
-                          const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
-                          const remStrips =
-                            product.stripsPerBox > 1
-                              ? Math.floor(
-                                  (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
-                                )
-                              : 0;
-                          setAdjBoxes(String(boxes));
-                          setAdjStrips(String(remStrips));
-                          setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
-                          setAdjustTarget({ product, batch: b });
-                        }}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-slate-300 text-ps-navy font-extrabold flex items-center gap-1.5 shrink-0 transition-colors"
-                      >
-                        <ClipboardCheck className="w-3.5 h-3.5" />
-                        <span>جرد</span>
-                      </button>
+                      {canAdjustInventory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const basePerBox = getBaseUnitsPerBox(product);
+                            const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
+                            const remStrips =
+                              product.stripsPerBox > 1
+                                ? Math.floor(
+                                    (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
+                                  )
+                                : 0;
+                            setAdjBoxes(String(boxes));
+                            setAdjStrips(String(remStrips));
+                            setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
+                            setAdjustTarget({ product, batch: b });
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-slate-300 text-ps-navy font-extrabold flex items-center gap-1.5 shrink-0 transition-colors"
+                        >
+                          <ClipboardCheck className="w-3.5 h-3.5" />
+                          <span>جرد</span>
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -418,7 +688,7 @@ export const InventoryPage: React.FC = () => {
                 {inspection.sellableBatches.length === 0 &&
                   inspection.expiredBatches.length === 0 && (
                     <div className="text-xs text-ps-muted font-medium py-1">
-                      لا توجد تشغيلات برصيد حالياً — أضف رصيداً عبر «فواتير المشتريات».
+                      لا توجد تشغيلات برصيد حالياً — اضغط «+ رصيد» أو أضف عبر «فواتير المشتريات».
                     </div>
                   )}
               </div>
@@ -427,40 +697,48 @@ export const InventoryPage: React.FC = () => {
         )}
       </div>
 
-      {/* Camera Scanner Modal */}
+      {/* Top-Level Camera Scanner Modal */}
       <CameraScannerModal
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onDetected={(code) => {
-          const found = products.find((p) => p.barcode === code.trim());
+          const parsed = parseScannedBarcode(code);
+          const found = products.find(
+            (p) =>
+              p.barcode &&
+              (p.barcode === code.trim() || parsed.candidateBarcodes.includes(p.barcode))
+          );
           if (found) {
-            setSearch(code.trim());
+            setSearch(found.barcode);
+            openExistingProductStockEntry(found, null, parsed);
+            showToast(`تم التعرف على "${found.name}" المسجل بصيدليتك.`, 'info');
           } else {
             openNewProductModal(code.trim());
-            showToast('باركود جديد! يمكنك تسجيل بيانات الصنف الآن.', 'info');
+            showToast('جاري البحث الذكي عن الباركود لتعبئة بيانات الدواء...', 'info');
           }
         }}
       />
 
-      {/* Add / Edit Product Modal */}
-      {editingProduct && (
+      {/* Add / Edit Product & Smart Medicine Entry Modal */}
+      {editingProduct && activePharmacy && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-product-title"
           className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <form
-            onSubmit={handleSaveProduct}
-            className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4 max-h-[92vh] overflow-y-auto"
-          >
+          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-ps-border">
               <h3 id="edit-product-title" className="font-extrabold text-base text-ps-navy">
-                {editingProduct.id ? 'تعديل بيانات الدواء' : 'إضافة دواء / صنف جديد'}
+                {recognizedExistingProduct
+                  ? 'إضافة رصيد لصنف مسجل بالصيدلية'
+                  : editingProduct.id
+                    ? 'تعديل بيانات الدواء'
+                    : 'إضافة دواء / صنف جديد'}
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingProduct(null)}
+                onClick={closeProductModal}
                 aria-label="إغلاق"
                 className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
               >
@@ -468,167 +746,120 @@ export const InventoryPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="sm:col-span-2">
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  اسم الدواء التجاري
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editingProduct.name ?? ''}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
-                  placeholder="مثال: بنادول أدفانس - Panadol Advance"
-                  className="ps-input font-bold"
-                />
-              </div>
+            {/* Unified Instant Medicine Search at the beginning of the medicine entry experience */}
+            {(!editingProduct.id || recognizedExistingProduct) && (
+              <SmartMedicineLookupBar
+                pharmacyId={activePharmacy.id}
+                pharmacyProducts={products}
+                initialBarcodeOrQuery={initialLookupSeed}
+                onSelectSuggestion={handleSelectSmartSuggestion}
+                onContinueManualEntry={handleContinueManualEntry}
+                onOpenCameraScanner={() => setModalScannerOpen(true)}
+              />
+            )}
 
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">المادة الفعالة</label>
-                <input
-                  type="text"
-                  value={editingProduct.activeIngredient ?? ''}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, activeIngredient: e.target.value })
-                  }
-                  placeholder="Paracetamol 500mg"
-                  className="ps-input"
-                />
-              </div>
+            {/* SCENARIO B: Existing Medicine Recognized — Prevent Duplicate & Offer Existing Stock Workflow */}
+            {recognizedExistingProduct ? (
+              <form onSubmit={handleAddStockForExistingProduct} className="space-y-3.5 text-xs">
+                <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-extrabold text-emerald-950 text-sm">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>هذا الدواء مسجل بالفعل في مخزن صيدليتك</span>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">رقم الباركود</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={editingProduct.barcode ?? ''}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, barcode: e.target.value })
-                  }
-                  placeholder="622xxxxxxxxxx"
-                  className="ps-input ps-code text-right"
-                />
-              </div>
+                  <div className="font-extrabold text-ps-navy text-sm">
+                    {recognizedExistingProduct.product.name}
+                  </div>
 
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  سعر بيع العلبة للجمهور (ج.م)
-                </label>
-                <input
-                  type="number"
-                  step="0.25"
-                  min={0.5}
-                  required
-                  value={editingProduct.defaultBoxSalePrice ?? 0}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      defaultBoxSalePrice: Number(e.target.value),
-                    })
-                  }
-                  className="ps-input font-black ps-num"
-                />
-              </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700 font-bold ps-num">
+                    <span>
+                      سعر البيع المحفوظ:{' '}
+                      <strong className="text-emerald-900">
+                        {recognizedExistingProduct.product.defaultBoxSalePrice} ج.م
+                      </strong>
+                    </span>
+                    <span>•</span>
+                    <span>
+                      الرصيد الحالي:{' '}
+                      <strong className="text-brand-800">
+                        {recognizedInspection
+                          ? formatStockArabic(
+                              recognizedExistingProduct.product,
+                              recognizedInspection.totalSellableBaseUnits
+                            )
+                          : '0'}
+                      </strong>
+                    </span>
+                    {recognizedExistingProduct.product.barcode && (
+                      <>
+                        <span>•</span>
+                        <span className="ps-code">
+                          {recognizedExistingProduct.product.barcode}
+                        </span>
+                      </>
+                    )}
+                  </div>
 
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  حد إعادة الطلب (تنبيه النواقص)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={editingProduct.reorderLevelBoxes ?? 3}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      reorderLevelBoxes: Number(e.target.value),
-                    })
-                  }
-                  className="ps-input font-bold ps-num"
-                />
-              </div>
+                  {recognizedExistingProduct.catalogRefPrice !== null &&
+                    Math.abs(
+                      recognizedExistingProduct.catalogRefPrice -
+                        recognizedExistingProduct.product.defaultBoxSalePrice
+                    ) >= 0.25 && (
+                      <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-950 rounded-lg px-2.5 py-1.5 font-bold ps-num">
+                        ملاحظة مرجعية: السعر الاسترشادي في الدليل (
+                        {recognizedExistingProduct.catalogRefPrice} ج.م) يختلف عن سعرك المحفوظ (
+                        {recognizedExistingProduct.product.defaultBoxSalePrice} ج.م) — لم يتم تغيير
+                        سعرك تلقائياً.
+                      </div>
+                    )}
 
-              {/* Unit Fractioning Setup */}
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  عدد الشرائط في العلبة
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={editingProduct.stripsPerBox ?? 1}
-                  onChange={(e) => {
-                    const v = Math.max(1, Number(e.target.value || 1));
-                    setEditingProduct({
-                      ...editingProduct,
-                      stripsPerBox: v,
-                      allowStripSale: v > 1,
-                    });
-                  }}
-                  className="ps-input font-bold ps-num"
-                />
-              </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prodToEdit = recognizedExistingProduct.product;
+                        setRecognizedExistingProduct(null);
+                        setSuggestedCatalogPrice(recognizedExistingProduct.catalogRefPrice);
+                        setEditingProduct({ ...prodToEdit });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-ps-navy font-extrabold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-brand-700" />
+                      <span>تعديل بيانات الصنف المحفوظة</span>
+                    </button>
 
-              <div>
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  عدد الأقراص في الشريط
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={editingProduct.piecesPerStrip ?? 1}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      piecesPerStrip: Math.max(1, Number(e.target.value || 1)),
-                    })
-                  }
-                  className="ps-input font-bold ps-num"
-                />
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeProductModal();
+                        setActiveTab('purchases');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-ps-navy font-extrabold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Truck className="w-3.5 h-3.5 text-brand-700" />
+                      <span>تسجيل في فاتورة مشتريات مورد</span>
+                    </button>
+                  </div>
+                </div>
 
-              <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1">
-                <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingProduct.allowStripSale)}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, allowStripSale: e.target.checked })
-                    }
-                    className="w-4 h-4 accent-brand-600"
-                  />
-                  <span>السماح ببيع الشريط</span>
-                </label>
-                <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingProduct.allowPieceSale)}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, allowPieceSale: e.target.checked })
-                    }
-                    className="w-4 h-4 accent-brand-600"
-                  />
-                  <span>السماح ببيع القرص/القطعة</span>
-                </label>
-              </div>
-
-              {/* Optional Opening Stock on Creation */}
-              {!editingProduct.id && (
-                <div className="sm:col-span-2 bg-brand-50/70 border border-brand-100 rounded-xl p-3.5 space-y-2.5">
+                <div className="bg-brand-50/70 border border-brand-100 rounded-xl p-3.5 space-y-2.5">
                   <div className="font-extrabold text-brand-950">
-                    رصيد افتتاحي سريع على الرف (اختياري):
+                    إضافة كمية جديدة للمخزون (دون تكرار الصنف):
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                        عدد العلب الحالية
+                        عدد العلب الحالية (المضافة)
                       </label>
                       <input
                         type="number"
-                        min={0}
-                        value={openingBoxes}
-                        onChange={(e) => setOpeningBoxes(e.target.value)}
-                        className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
+                        min={1}
+                        required
+                        value={addStockBoxes}
+                        onChange={(e) => setAddStockBoxes(e.target.value)}
+                        className="ps-input bg-white min-h-[38px] py-1.5 font-black ps-num"
                       />
                     </div>
                     <div>
@@ -639,8 +870,9 @@ export const InventoryPage: React.FC = () => {
                         type="number"
                         min={0}
                         step="0.25"
-                        value={openingNetCost}
-                        onChange={(e) => setOpeningNetCost(e.target.value)}
+                        value={addStockNetCost}
+                        onChange={(e) => setAddStockNetCost(e.target.value)}
+                        placeholder="اختياري"
                         className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
                       />
                     </div>
@@ -650,23 +882,309 @@ export const InventoryPage: React.FC = () => {
                       </label>
                       <input
                         type="date"
+                        required
                         dir="ltr"
-                        value={openingExpiry}
-                        onChange={(e) => setOpeningExpiry(e.target.value)}
+                        value={addStockExpiry}
+                        onChange={(e) => setAddStockExpiry(e.target.value)}
                         className="ps-input bg-white min-h-[38px] py-1.5 px-2 font-bold ps-num text-center"
                       />
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
 
-            <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
-              حفظ الصنف
-            </button>
-          </form>
+                <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
+                  <PackagePlus className="w-4 h-4 shrink-0" />
+                  <span>إضافة الرصيد للمخزون الحالي</span>
+                </button>
+              </form>
+            ) : (
+              /* SCENARIO A (New Medicine) & Existing Medicine Edit Form — Preserving ALL 12 MVP Fields */
+              <form onSubmit={handleSaveProduct} className="space-y-4">
+                {catalogFilledNotice && (
+                  <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3 py-2 text-[11px] text-teal-950 space-y-0.5">
+                    <div className="font-extrabold flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
+                      <span>تم تعبئة بيانات الدواء الأساسية من الدليل الدوائي الموثق</span>
+                    </div>
+                    {!catalogFilledNotice.packageReliable && (
+                      <div className="text-amber-900 font-bold">
+                        يرجى مراجعة وتأكيد «عدد الشرائط في العلبة» و«عدد الأقراص في الشريط» لهذه
+                        العبوة.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="sm:col-span-2">
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      اسم الدواء التجاري
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingProduct.name ?? ''}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('name');
+                        setEditingProduct({ ...editingProduct, name: e.target.value });
+                      }}
+                      placeholder="مثال: بنادول أدفانس - Panadol Advance"
+                      className="ps-input font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      المادة الفعالة
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.activeIngredient ?? ''}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('activeIngredient');
+                        setEditingProduct({ ...editingProduct, activeIngredient: e.target.value });
+                      }}
+                      placeholder="Paracetamol 500mg"
+                      className="ps-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">رقم الباركود</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={editingProduct.barcode ?? ''}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('barcode');
+                        setEditingProduct({ ...editingProduct, barcode: e.target.value });
+                      }}
+                      placeholder="622xxxxxxxxxx"
+                      className="ps-input ps-code text-right"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      سعر بيع العلبة للجمهور (ج.م)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.25"
+                      min={0.5}
+                      required
+                      value={
+                        editingProduct.defaultBoxSalePrice !== undefined
+                          ? editingProduct.defaultBoxSalePrice
+                          : ''
+                      }
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('defaultBoxSalePrice');
+                        setEditingProduct({
+                          ...editingProduct,
+                          defaultBoxSalePrice:
+                            e.target.value === '' ? undefined : Number(e.target.value),
+                        });
+                      }}
+                      placeholder="أدخل سعر البيع"
+                      className="ps-input font-black ps-num"
+                    />
+                    {/* Suggested Reference Selling Price — Clearly labeled as suggestion requiring pharmacist confirmation */}
+                    {suggestedCatalogPrice !== null &&
+                      suggestedCatalogPrice > 0 &&
+                      editingProduct.defaultBoxSalePrice !== suggestedCatalogPrice && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markFieldEditedByPharmacist('defaultBoxSalePrice');
+                            setEditingProduct({
+                              ...editingProduct,
+                              defaultBoxSalePrice: suggestedCatalogPrice,
+                            });
+                          }}
+                          className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold flex items-center justify-between gap-1.5 ps-num transition-colors"
+                        >
+                          <span>سعر مقترح بالدليل: {suggestedCatalogPrice} ج.م</span>
+                          <span className="inline-flex items-center gap-0.5 text-brand-800 underline">
+                            <Check className="w-3 h-3" />
+                            <span>اعتماد</span>
+                          </span>
+                        </button>
+                      )}
+                  </div>
+
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      حد إعادة الطلب (تنبيه النواقص)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingProduct.reorderLevelBoxes ?? 3}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('reorderLevelBoxes');
+                        setEditingProduct({
+                          ...editingProduct,
+                          reorderLevelBoxes: Number(e.target.value),
+                        });
+                      }}
+                      className="ps-input font-bold ps-num"
+                    />
+                  </div>
+
+                  {/* Unit Fractioning Setup */}
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      عدد الشرائط في العلبة
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingProduct.stripsPerBox ?? 1}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('stripsPerBox');
+                        const v = Math.max(1, Number(e.target.value || 1));
+                        setEditingProduct({
+                          ...editingProduct,
+                          stripsPerBox: v,
+                          allowStripSale: pharmacistEditedFields.has('allowStripSale')
+                            ? Boolean(editingProduct.allowStripSale) && v > 1
+                            : v > 1,
+                        });
+                      }}
+                      className="ps-input font-bold ps-num"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-1">
+                      عدد الأقراص في الشريط
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingProduct.piecesPerStrip ?? 1}
+                      onChange={(e) => {
+                        markFieldEditedByPharmacist('piecesPerStrip');
+                        setEditingProduct({
+                          ...editingProduct,
+                          piecesPerStrip: Math.max(1, Number(e.target.value || 1)),
+                        });
+                      }}
+                      className="ps-input font-bold ps-num"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1">
+                    <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingProduct.allowStripSale)}
+                        onChange={(e) => {
+                          markFieldEditedByPharmacist('allowStripSale');
+                          setEditingProduct({
+                            ...editingProduct,
+                            allowStripSale: e.target.checked,
+                          });
+                        }}
+                        className="w-4 h-4 accent-brand-600"
+                      />
+                      <span>السماح ببيع الشريط</span>
+                    </label>
+                    <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingProduct.allowPieceSale)}
+                        onChange={(e) => {
+                          markFieldEditedByPharmacist('allowPieceSale');
+                          setEditingProduct({
+                            ...editingProduct,
+                            allowPieceSale: e.target.checked,
+                          });
+                        }}
+                        className="w-4 h-4 accent-brand-600"
+                      />
+                      <span>السماح ببيع القرص/القطعة</span>
+                    </label>
+                  </div>
+
+                  {/* Optional Opening Stock on Creation */}
+                  {!editingProduct.id && (
+                    <div className="sm:col-span-2 bg-brand-50/70 border border-brand-100 rounded-xl p-3.5 space-y-2.5">
+                      <div className="font-extrabold text-brand-950">
+                        رصيد افتتاحي سريع على الرف (اختياري):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                            عدد العلب الحالية
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={openingBoxes}
+                            onChange={(e) => {
+                              markFieldEditedByPharmacist('openingBoxes');
+                              setOpeningBoxes(e.target.value);
+                            }}
+                            className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                            صافي تكلفة العلبة
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.25"
+                            value={openingNetCost}
+                            onChange={(e) => {
+                              markFieldEditedByPharmacist('openingNetCost');
+                              setOpeningNetCost(e.target.value);
+                            }}
+                            placeholder="تكلفة الشراء"
+                            className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                            الصلاحية
+                          </label>
+                          <input
+                            type="date"
+                            dir="ltr"
+                            value={openingExpiry}
+                            onChange={(e) => {
+                              markFieldEditedByPharmacist('openingExpiry');
+                              setOpeningExpiry(e.target.value);
+                            }}
+                            className="ps-input bg-white min-h-[38px] py-1.5 px-2 font-bold ps-num text-center"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
+                  حفظ الصنف
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
+
+      {/* In-Modal Camera Scanner for Direct Barcode Lookup inside Medicine Form */}
+      <CameraScannerModal
+        isOpen={modalScannerOpen}
+        onClose={() => setModalScannerOpen(false)}
+        title="مسح باركود العلبة لتعبئة بيانات الدواء"
+        onDetected={(code) => {
+          setInitialLookupSeed(code.trim());
+        }}
+      />
 
       {/* Quick Stocktaking (الجرد الفعلي والتسويات) Modal */}
       {adjustTarget && (
@@ -698,7 +1216,10 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             <div className="text-xs text-slate-600 bg-ps-recessed border border-ps-border rounded-xl p-2.5 ps-num">
-              تشغيلة <span className="ps-code font-bold text-ps-navy">{adjustTarget.batch.batchNumber}</span>{' '}
+              تشغيلة{' '}
+              <span className="ps-code font-bold text-ps-navy">
+                {adjustTarget.batch.batchNumber}
+              </span>{' '}
               • الرصيد المسجل:{' '}
               <strong className="text-brand-800">
                 {formatStockArabic(adjustTarget.product, adjustTarget.batch.quantityBaseUnits)}

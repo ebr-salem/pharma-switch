@@ -10,6 +10,8 @@ import {
   CreditCard,
   History,
   Minus,
+  Pin,
+  PinOff,
   Plus,
   Receipt,
   RotateCcw,
@@ -22,6 +24,7 @@ import {
   allocateFefoForSale,
   formatStockArabic,
   getAvailableUnitsForProduct,
+  getPaymentMethodLabel,
   getUnitLabelArabic,
   getUnitPriceFromBoxPrice,
   hasPermission,
@@ -79,12 +82,97 @@ export const PosPage: React.FC = () => {
       return localDb.batches.where('pharmacyId').equals(activePharmacy.id).toArray();
     }, [activePharmacy?.id]) ?? [];
 
+  const canSell = activeUser ? hasPermission(activeUser, 'POS_SELL') : false;
+  const canReturn = activeUser ? hasPermission(activeUser, 'POS_RETURN') : false;
+  const canVoid = activeUser ? hasPermission(activeUser, 'POS_VOID_INVOICE') : false;
+  const canViewAllSales = activeUser ? hasPermission(activeUser, 'SALES_VIEW_ALL') : false;
+  const canEditCatalog = activeUser ? hasPermission(activeUser, 'CATALOG_EDIT') : false;
+
+  const localPinsKey =
+    activePharmacy && activeUser
+      ? `pharma_local_pins:${activePharmacy.id}:${activeUser.id}`
+      : null;
+
+  const [localPinnedIds, setLocalPinnedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!localPinsKey) {
+      setLocalPinnedIds([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(localPinsKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setLocalPinnedIds(Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []);
+    } catch {
+      setLocalPinnedIds([]);
+    }
+  }, [localPinsKey]);
+
+  const isProductPinned = useCallback(
+    (product: Product) => Boolean(product.isPinned) || localPinnedIds.includes(product.id),
+    [localPinnedIds]
+  );
+
+  const togglePinProduct = useCallback(
+    async (product: Product) => {
+      if (!activePharmacy || !activeUser) return;
+      const currentlyPinned = isProductPinned(product);
+      const nextPinned = !currentlyPinned;
+
+      if (canEditCatalog) {
+        try {
+          await OfflinePharmacyService.upsertProduct({
+            pharmacyId: activePharmacy.id,
+            user: activeUser,
+            product: {
+              ...product,
+              isPinned: nextPinned,
+            },
+          });
+          // Clean up any stale local pin when unpinning globally
+          if (!nextPinned && localPinsKey && localPinnedIds.includes(product.id)) {
+            const nextLocal = localPinnedIds.filter((id) => id !== product.id);
+            setLocalPinnedIds(nextLocal);
+            localStorage.setItem(localPinsKey, JSON.stringify(nextLocal));
+          }
+          showToast(
+            nextPinned
+              ? `تم تثبيت "${product.name}" في البيع السريع`
+              : `تم إلغاء تثبيت "${product.name}"`,
+            'success'
+          );
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'تعذر تحديث التثبيت', 'error');
+        }
+        return;
+      }
+
+      if (!localPinsKey) return;
+      const nextLocal = nextPinned
+        ? [...new Set([...localPinnedIds, product.id])]
+        : localPinnedIds.filter((id) => id !== product.id);
+      setLocalPinnedIds(nextLocal);
+      localStorage.setItem(localPinsKey, JSON.stringify(nextLocal));
+      showToast(
+        nextPinned
+          ? `تم تثبيت "${product.name}" على جهازك`
+          : `تم إلغاء تثبيت "${product.name}"`,
+        'success'
+      );
+    },
+    [activePharmacy, activeUser, canEditCatalog, isProductPinned, localPinsKey, localPinnedIds, showToast]
+  );
+
   const recentSales =
     useLiveQuery(async () => {
-      if (!activePharmacy) return [];
+      if (!activePharmacy || !activeUser) return [];
       const list = await localDb.sales.where('pharmacyId').equals(activePharmacy.id).toArray();
-      return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
-    }, [activePharmacy?.id]) ?? [];
+      const scoped = canViewAllSales
+        ? list
+        : list.filter((s) => s.createdByUserId === activeUser.id);
+      return scoped.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 25);
+    }, [activePharmacy?.id, activeUser?.id, canViewAllSales]) ?? [];
 
   const batchesByProduct = useMemo(() => {
     const map = new Map<string, Batch[]>();
@@ -111,6 +199,7 @@ export const PosPage: React.FC = () => {
         } else {
           showToast(`نفد رصيد "${product.name}" من المخزن.`, 'error');
         }
+        setSearchQuery('');
         return;
       }
 
@@ -146,6 +235,7 @@ export const PosPage: React.FC = () => {
           },
         ];
       });
+      setSearchQuery('');
     },
     [batchesByProduct, showToast]
   );
@@ -160,7 +250,7 @@ export const PosPage: React.FC = () => {
       } else {
         playErrorTone();
         showToast(`لم يتم العثور على صنف بالباركود: ${clean}`, 'error');
-        setSearchQuery(clean);
+        setSearchQuery('');
       }
     },
     [products, addProductToCart, showToast]
@@ -169,10 +259,23 @@ export const PosPage: React.FC = () => {
   // Automatic External USB / Bluetooth Barcode Scanner Listener
   useHardwareBarcodeScanner(handleBarcodeDetected, !scannerOpen && !paymentModalOpen);
 
-  // Filtered quick-pick catalog
+  const pinnedProducts = useMemo(
+    () => products.filter((p) => isProductPinned(p)),
+    [products, isProductPinned]
+  );
+
+  // Filtered quick-pick catalog (pinned fast-movers always appear first when not searching)
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return products.slice(0, 12);
+    if (!q) {
+      const sorted = [...products].sort((a, b) => {
+        const ap = isProductPinned(a) ? 1 : 0;
+        const bp = isProductPinned(b) ? 1 : 0;
+        if (bp !== ap) return bp - ap;
+        return a.name.localeCompare(b.name);
+      });
+      return sorted.slice(0, 12);
+    }
     return products
       .filter(
         (p) =>
@@ -182,7 +285,7 @@ export const PosPage: React.FC = () => {
           p.category.toLowerCase().includes(q)
       )
       .slice(0, 14);
-  }, [products, searchQuery]);
+  }, [products, searchQuery, isProductPinned]);
 
   // Compute live FEFO pricing for every cart line
   const evaluatedCart = useMemo(() => {
@@ -254,6 +357,7 @@ export const PosPage: React.FC = () => {
         });
         playSuccessChime();
         setCart([]);
+        setSearchQuery('');
         setInvoiceDiscount(0);
         setPaymentModalOpen(false);
         setIsSplitMode(false);
@@ -308,8 +412,19 @@ export const PosPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Right Column (7 cols on Desktop): Instant Search, Camera Scan & Drug Touch Grid */}
         <div className="lg:col-span-7 space-y-3.5">
-          {/* Top Search + Camera Scan + History Button */}
+          {/* Top Camera Scan + Search + History Button */}
           <div className="flex gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
+              title="مسح الباركود بكاميرا الموبايل"
+              aria-label="مسح الباركود بالكاميرا"
+            >
+              <Camera className="w-5 h-5 shrink-0" />
+              <span className="hidden sm:inline">باركود</span>
+            </button>
+
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -320,12 +435,20 @@ export const PosPage: React.FC = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && searchQuery.trim()) {
-                    const exactBarcode = products.find((p) => p.barcode === searchQuery.trim());
+                    const q = searchQuery.trim();
+                    const exactBarcode = products.find((p) => p.barcode === q);
                     if (exactBarcode) {
+                      e.preventDefault();
                       addProductToCart(exactBarcode);
                       setSearchQuery('');
                     } else if (filteredProducts.length === 1) {
+                      e.preventDefault();
                       addProductToCart(filteredProducts[0]);
+                      setSearchQuery('');
+                    } else if (filteredProducts.length === 0) {
+                      e.preventDefault();
+                      playErrorTone();
+                      showToast(`لا يوجد صنف مطابق للبحث: ${q}`, 'error');
                       setSearchQuery('');
                     }
                   }
@@ -345,17 +468,6 @@ export const PosPage: React.FC = () => {
                 </button>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setScannerOpen(true)}
-              className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
-              title="مسح الباركود بكاميرا الموبايل"
-              aria-label="مسح الباركود بالكاميرا"
-            >
-              <Camera className="w-5 h-5 shrink-0" />
-              <span className="hidden sm:inline">باركود</span>
-            </button>
 
             <button
               type="button"
@@ -389,6 +501,60 @@ export const PosPage: React.FC = () => {
             </div>
           )}
 
+          {/* Pinned Fast-Moving Medicines Strip (1-Tap Quick Sale) */}
+          {pinnedProducts.length > 0 && (
+            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-950">
+                  <Pin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>الأصناف المثبتة (بيع سريع بضغطة واحدة)</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-950 text-[10px] ps-num">
+                    {pinnedProducts.length}
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {pinnedProducts.map((p) => {
+                  const pBatches = batchesByProduct.get(p.id) ?? [];
+                  const inspection = inspectProductBatches(pBatches);
+                  const activeBoxPrice =
+                    inspection.primaryFefoBatch?.salePricePerBox ?? p.defaultBoxSalePrice;
+                  const out = inspection.totalSellableBaseUnits <= 0;
+                  return (
+                    <div
+                      key={`pin-${p.id}`}
+                      className={`inline-flex items-stretch rounded-lg border overflow-hidden text-xs shadow-sm ${
+                        out
+                          ? 'bg-slate-100 border-slate-300 opacity-70'
+                          : 'bg-white border-amber-300 hover:border-brand-500'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => addProductToCart(p)}
+                        className="px-2.5 py-1.5 font-extrabold text-ps-navy hover:bg-brand-50/70 transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <span className="max-w-[140px] truncate">{p.name}</span>
+                        <span className="text-[10px] font-black text-brand-700 ps-num">
+                          {activeBoxPrice} ج
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void togglePinProduct(p)}
+                        aria-label={`إلغاء تثبيت ${p.name}`}
+                        title="إلغاء التثبيت"
+                        className="px-1.5 border-r border-amber-200 text-amber-700 hover:bg-amber-100 hover:text-red-700 flex items-center justify-center transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Fast 1-Tap Product Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {filteredProducts.map((product) => {
@@ -399,25 +565,30 @@ export const PosPage: React.FC = () => {
               const activeBoxPrice =
                 inspection.primaryFefoBatch?.salePricePerBox ?? product.defaultBoxSalePrice;
               const inCart = cart.find((c) => c.product.id === product.id);
+              const pinned = isProductPinned(product);
 
               return (
-                <button
+                <div
                   key={product.id}
-                  type="button"
-                  onClick={() => addProductToCart(product)}
-                  className={`text-right p-3.5 rounded-xl border transition-all duration-150 active:scale-[0.99] flex flex-col justify-between gap-2.5 ${
+                  className={`rounded-xl border transition-all duration-150 flex flex-col justify-between overflow-hidden ${
                     isOnlyExpired
                       ? 'bg-red-50/60 border-red-200'
                       : isOutOfStock
                         ? 'bg-slate-100/80 border-ps-border opacity-70'
                         : inCart
                           ? 'bg-brand-50/90 border-brand-600 ring-1 ring-brand-600 shadow-ps-card'
-                          : 'bg-white border-ps-border hover:border-brand-500 shadow-ps-card'
+                          : pinned
+                            ? 'bg-amber-50/30 border-amber-300 hover:border-brand-500 shadow-ps-card'
+                            : 'bg-white border-ps-border hover:border-brand-500 shadow-ps-card'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2.5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => addProductToCart(product)}
+                    className="text-right p-3.5 pb-2.5 w-full active:scale-[0.99] transition-transform flex items-start justify-between gap-2.5"
+                  >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-start gap-1.5">
+                      <div className="flex items-start gap-1.5 flex-wrap">
                         <span className="font-extrabold text-sm text-ps-navy leading-snug line-clamp-2">
                           {product.name}
                         </span>
@@ -443,30 +614,56 @@ export const PosPage: React.FC = () => {
                         </div>
                       )}
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100 w-full flex-wrap">
-                    {isOnlyExpired ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-900 border border-red-200 text-[11px] font-extrabold">
-                        <Ban className="w-3 h-3 shrink-0" />
-                        <span>منتهي الصلاحية (محظور)</span>
-                      </span>
-                    ) : isOutOfStock ? (
-                      <span className="text-xs font-bold text-slate-400">غير متوفر بالمخزن</span>
-                    ) : (
-                      <span className="text-xs font-bold text-slate-700 ps-num">
-                        المتاح: {formatStockArabic(product, inspection.totalSellableBaseUnits)}
-                      </span>
-                    )}
+                  <div className="flex items-center justify-between gap-1.5 px-3.5 py-2 border-t border-slate-100 w-full flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      {isOnlyExpired ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-900 border border-red-200 text-[11px] font-extrabold">
+                          <Ban className="w-3 h-3 shrink-0" />
+                          <span>منتهي الصلاحية (محظور)</span>
+                        </span>
+                      ) : isOutOfStock ? (
+                        <span className="text-xs font-bold text-slate-400">غير متوفر بالمخزن</span>
+                      ) : (
+                        <span className="text-xs font-bold text-slate-700 ps-num">
+                          المتاح: {formatStockArabic(product, inspection.totalSellableBaseUnits)}
+                        </span>
+                      )}
 
-                    {inspection.hasMultiplePrices && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-200 text-[10px] font-extrabold ps-num">
-                        <AlertTriangle className="w-3 h-3 shrink-0 text-amber-700" />
-                        <span>تسعيرتان ({inspection.distinctSalePrices.join(' / ')} ج)</span>
-                      </span>
-                    )}
+                      {inspection.hasMultiplePrices && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-200 text-[10px] font-extrabold ps-num">
+                          <AlertTriangle className="w-3 h-3 shrink-0 text-amber-700" />
+                          <span>تسعيرتان ({inspection.distinctSalePrices.join(' / ')} ج)</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void togglePinProduct(product)}
+                      aria-label={pinned ? `إلغاء تثبيت ${product.name}` : `تثبيت ${product.name}`}
+                      title={pinned ? 'إلغاء التثبيت من البيع السريع' : 'تثبيت في البيع السريع'}
+                      className={`min-h-[28px] px-2 py-1 rounded-lg border text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                        pinned
+                          ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200'
+                          : 'bg-ps-recessed border-ps-border text-slate-600 hover:text-brand-800 hover:border-brand-300'
+                      }`}
+                    >
+                      {pinned ? (
+                        <>
+                          <PinOff className="w-3 h-3 shrink-0" />
+                          <span>مثبت</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pin className="w-3 h-3 shrink-0" />
+                          <span>تثبيت</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                </button>
+                </div>
               );
             })}
 
@@ -721,7 +918,7 @@ export const PosPage: React.FC = () => {
                 {/* 1-Tap Instant Cash Sale */}
                 <button
                   type="button"
-                  disabled={hasCartErrors}
+                  disabled={hasCartErrors || !canSell}
                   onClick={() => void executeCheckout([{ method: 'CASH', amount: cartNetTotal }])}
                   className="sm:col-span-8 min-h-[48px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 ps-num"
                 >
@@ -732,7 +929,7 @@ export const PosPage: React.FC = () => {
                 {/* InstaPay / Wallet / Visa / Split Payment */}
                 <button
                   type="button"
-                  disabled={hasCartErrors}
+                  disabled={hasCartErrors || !canSell}
                   onClick={() => {
                     setCashPart(String(Math.floor(cartNetTotal / 2)));
                     setPaymentModalOpen(true);
@@ -1001,6 +1198,22 @@ export const PosPage: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="flex flex-wrap gap-1.5">
+                      {(sale.payments ?? []).map((p, idx) => (
+                        <span
+                          key={`${sale.id}-pay-${idx}`}
+                          className="px-2 py-0.5 rounded-md bg-brand-50 text-brand-900 border border-brand-100 text-[10px] font-extrabold ps-num"
+                        >
+                          {getPaymentMethodLabel(p.method, 'ar')}: {p.amount} ج.م
+                        </span>
+                      ))}
+                      {sale.status !== 'COMPLETED' && sale.statusChangedByUserName && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+                          {sale.status === 'VOIDED' ? 'أُلغيت بواسطة' : 'مرتجع بواسطة'}: {sale.statusChangedByUserName}
+                        </span>
+                      )}
+                    </div>
+
                     <div className="text-xs text-slate-600 font-medium leading-relaxed">
                       {sale.items
                         .map(
@@ -1010,23 +1223,25 @@ export const PosPage: React.FC = () => {
                         .join(' ، ')}
                     </div>
 
-                    {sale.status === 'COMPLETED' && (
+                    {sale.status === 'COMPLETED' && (canReturn || canVoid) && (
                       <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>مرتجع عميل</span>
-                        </button>
-                        {activeUser && hasPermission(activeUser.role, 'POS_VOID_INVOICE') && (
+                        {canReturn && (
+                          <button
+                            type="button"
+                            onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>مرتجع عميل</span>
+                          </button>
+                        )}
+                        {canVoid && (
                           <button
                             type="button"
                             onClick={() => void handleReturnOrVoid(sale.id, 'VOID')}
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold transition-colors"
                           >
-                            إلغاء نهائي (للمالك)
+                            إلغاء الفاتورة
                           </button>
                         )}
                       </div>

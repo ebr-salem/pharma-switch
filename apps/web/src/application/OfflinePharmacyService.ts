@@ -3,8 +3,12 @@ import {
   buildDemoPharmacyDataset,
   calculatePurchaseLineCost,
   getBaseUnitsPerBox,
+  hasAnyPermission,
   hasPermission,
+  isMemberActive,
   roundMoney,
+  signSyncOperationActorProof,
+  verifyPinAgainstVerifier,
   type AdjustmentReason,
   type AppUser,
   type AuditLogEntry,
@@ -67,6 +71,16 @@ export class OfflinePharmacyService {
   private static rerunRequested = false;
   private static rerunForcePull = false;
   private static rerunExpectedRevision = 0;
+  /** In-memory shift proof keys derived on PIN unlock; never persisted to IndexedDB/localStorage. */
+  private static actorProofKeys = new Map<string, string>();
+
+  static registerActorProofKey(userId: string, proofKey: string) {
+    this.actorProofKeys.set(userId, proofKey);
+  }
+
+  static clearActorProofKeys() {
+    this.actorProofKeys.clear();
+  }
 
   private static revisionKey(pharmacyId: string): string {
     return `syncRevision:${pharmacyId}`;
@@ -74,7 +88,12 @@ export class OfflinePharmacyService {
 
   static async hydrateSnapshotToLocal(
     snapshot: CloudSnapshot,
-    options?: { skipIfPendingQueue?: boolean; preserveActiveUser?: boolean }
+    options?: {
+      skipIfPendingQueue?: boolean;
+      preserveActiveUser?: boolean;
+      explicitActiveUserId?: string;
+      sessionMode?: 'TERMINAL' | 'PERSONAL';
+    }
   ): Promise<boolean> {
     const pid = snapshot.pharmacy.id;
     return localDb.transaction(
@@ -127,16 +146,32 @@ export class OfflinePharmacyService {
 
         await localDb.meta.put({ key: 'activePharmacyId', value: pid });
 
-        const shouldPreserve = options?.preserveActiveUser !== false;
-        const preservedStillValid =
-          shouldPreserve &&
-          existingActiveUser?.value &&
-          snapshot.users?.some((u) => u.id === existingActiveUser.value && u.active);
+        if (options?.sessionMode) {
+          await localDb.meta.put({ key: 'sessionMode', value: options.sessionMode });
+        }
 
-        if (preservedStillValid && existingActiveUser) {
-          await localDb.meta.put({ key: 'activeUserId', value: existingActiveUser.value });
-        } else if (snapshot.users?.[0]) {
-          await localDb.meta.put({ key: 'activeUserId', value: snapshot.users[0].id });
+        const findActive = (id: string | undefined) => {
+          if (!id) return null;
+          const found = snapshot.users?.find((u) => u.id === id);
+          return found && isMemberActive(found) ? found : null;
+        };
+
+        if (options?.explicitActiveUserId) {
+          const explicit = findActive(options.explicitActiveUserId);
+          if (explicit) {
+            await localDb.meta.put({ key: 'activeUserId', value: explicit.id });
+          } else {
+            await localDb.meta.delete('activeUserId');
+          }
+        } else {
+          const shouldPreserve = options?.preserveActiveUser !== false;
+          const preserved = shouldPreserve ? findActive(existingActiveUser?.value) : null;
+          if (preserved) {
+            await localDb.meta.put({ key: 'activeUserId', value: preserved.id });
+          } else {
+            // Security invariant: never silently fall back to snapshot.users[0] (often the Owner)!
+            await localDb.meta.delete('activeUserId');
+          }
         }
 
         if (typeof snapshot.syncRevision === 'number' && snapshot.syncRevision > 0) {
@@ -161,10 +196,16 @@ export class OfflinePharmacyService {
   static async launchInstantDemo(): Promise<string> {
     try {
       const existingDemoId = localStorage.getItem('pharma_demo_id') ?? undefined;
-      const { token, snapshot } = await ApiClient.startDemoSession(existingDemoId);
+      const { token, snapshot, activeUserId, sessionMode } =
+        await ApiClient.startDemoSession(existingDemoId);
       ApiClient.setToken(token);
       localStorage.setItem('pharma_demo_id', snapshot.pharmacy.id);
-      await this.hydrateSnapshotToLocal(snapshot);
+      const ownerId =
+        activeUserId ?? snapshot.users.find((u) => u.role === 'OWNER')?.id ?? snapshot.users[0]?.id;
+      await this.hydrateSnapshotToLocal(snapshot, {
+        explicitActiveUserId: ownerId,
+        sessionMode: sessionMode ?? 'TERMINAL',
+      });
       return snapshot.pharmacy.id;
     } catch {
       // Pure offline fallback!
@@ -173,15 +214,70 @@ export class OfflinePharmacyService {
       const existing = await localDb.pharmacies.get(offlineDemoId);
       if (!existing) {
         const ds = buildDemoPharmacyDataset(offlineDemoId, new Date());
-        await this.hydrateSnapshotToLocal({
-          ...ds,
-          adjustments: [],
-        });
+        const ownerId = ds.users.find((u) => u.role === 'OWNER')?.id ?? ds.users[0]?.id;
+        await this.hydrateSnapshotToLocal(
+          {
+            ...ds,
+            adjustments: [],
+          },
+          { explicitActiveUserId: ownerId, sessionMode: 'TERMINAL' }
+        );
       } else {
         await localDb.meta.put({ key: 'activePharmacyId', value: offlineDemoId });
       }
       return offlineDemoId;
     }
+  }
+
+  /**
+   * Authenticates and switches the active shift user on a shared counter terminal.
+   * Online: verifies with server & issues a fresh user-scoped JWT.
+   * Offline: verifies against the PBKDF2 `pinVerifier` and caches the HMAC `proofKey` in memory
+   * so queued offline operations carry cryptographic actor attribution.
+   */
+  static async verifyAndSwitchUser(params: {
+    pharmacyId: string;
+    targetUser: AppUser;
+    pinCode: string;
+    isDemo?: boolean;
+  }): Promise<AppUser> {
+    const { pharmacyId, targetUser, pinCode, isDemo } = params;
+    if (!isMemberActive(targetUser)) {
+      throw new Error('تم إيقاف هذا الحساب ولا يمكن التبديل إليه.');
+    }
+    const cleanPin = pinCode.trim();
+
+    // Always try to derive the offline proofKey if pinVerifier exists
+    const localVerify = targetUser.pinVerifier
+      ? verifyPinAgainstVerifier(cleanPin, targetUser.pinVerifier)
+      : { valid: false };
+
+    if (ApiClient.isEffectivelyOnline() && ApiClient.hasToken()) {
+      await this.synchronizePharmacy(pharmacyId);
+      const res = await ApiClient.switchUser({ userId: targetUser.id, pinCode: cleanPin });
+      ApiClient.setToken(res.token);
+      if (localVerify.valid && localVerify.proofKey) {
+        this.registerActorProofKey(res.user.id, localVerify.proofKey);
+      }
+      await localDb.users.put(res.user);
+      await localDb.meta.put({ key: 'activeUserId', value: res.user.id });
+      await this.synchronizePharmacy(pharmacyId, { forcePull: true });
+      return res.user;
+    }
+
+    // Offline verification path
+    let ok = localVerify.valid;
+    if (!ok && isDemo && !targetUser.pinVerifier && targetUser.pinCode) {
+      ok = targetUser.pinCode === cleanPin;
+    }
+    if (!ok) {
+      throw new Error('رمز الـ PIN غير صحيح.');
+    }
+    if (localVerify.valid && localVerify.proofKey) {
+      this.registerActorProofKey(targetUser.id, localVerify.proofKey);
+    }
+    await localDb.meta.put({ key: 'activeUserId', value: targetUser.id });
+    return targetUser;
   }
 
   private static createSyncOp(
@@ -191,7 +287,7 @@ export class OfflinePharmacyService {
     payload: Record<string, unknown>,
     nowIso: string
   ): SyncOperation {
-    return {
+    const baseOp: SyncOperation = {
       id: uuid(), // UUID Idempotency Key!
       pharmacyId,
       type,
@@ -202,6 +298,11 @@ export class OfflinePharmacyService {
       status: 'PENDING',
       retryCount: 0,
     };
+    const proofKey = this.actorProofKeys.get(user.id);
+    if (proofKey) {
+      baseOp.actorProof = signSyncOperationActorProof(proofKey, baseOp);
+    }
+    return baseOp;
   }
 
   /**
@@ -216,7 +317,7 @@ export class OfflinePharmacyService {
     notes?: string;
   }): Promise<SaleInvoice> {
     const { pharmacyId, user, cartItems, invoiceDiscountAmount, payments, notes } = params;
-    if (!hasPermission(user.role, 'POS_SELL')) {
+    if (!hasPermission(user, 'POS_SELL')) {
       throw new Error('ليست لديك صلاحية إتمام البيع.');
     }
     if (cartItems.length === 0) {
@@ -350,10 +451,10 @@ export class OfflinePharmacyService {
   }): Promise<void> {
     const { pharmacyId, user, saleId, mode } = params;
     const requiredPerm = mode === 'VOID' ? 'POS_VOID_INVOICE' : 'POS_RETURN';
-    if (!hasPermission(user.role, requiredPerm)) {
+    if (!hasPermission(user, requiredPerm)) {
       throw new Error(
         mode === 'VOID'
-          ? 'إلغاء الفاتورة النهائي متاح لمالك الصيدلية فقط.'
+          ? 'ليست لديك صلاحية إلغاء الفاتورة النهائي.'
           : 'ليست لديك صلاحية تسجيل مرتجع.'
       );
     }
@@ -369,6 +470,9 @@ export class OfflinePharmacyService {
         }
 
         sale.status = mode === 'VOID' ? 'VOIDED' : 'RETURNED';
+        sale.statusChangedAt = nowIso;
+        sale.statusChangedByUserId = user.id;
+        sale.statusChangedByUserName = user.name;
         await localDb.sales.put(sale);
 
         // Restore exact batch quantities
@@ -424,7 +528,7 @@ export class OfflinePharmacyService {
     isReturn?: boolean;
   }): Promise<PurchaseInvoice> {
     const { pharmacyId, user, supplierId, invoiceNumber, items, paidAmount, isReturn } = params;
-    if (!hasPermission(user.role, 'PURCHASE_CREATE')) {
+    if (!hasPermission(user, 'PURCHASE_CREATE')) {
       throw new Error('ليست لديك صلاحية تسجيل فواتير المشتريات.');
     }
     if (items.length === 0) {
@@ -524,8 +628,13 @@ export class OfflinePharmacyService {
           await localDb.batches.put(batch);
           touchedBatches.push(batch);
 
-          // Update product's latest default box price if higher/changed
-          if (!isReturn && line.publicPricePerBox > 0 && product.defaultBoxSalePrice !== line.publicPricePerBox) {
+          // Update product's latest default box price ONLY if actor holds price-edit or catalog-edit permission
+          if (
+            !isReturn &&
+            line.publicPricePerBox > 0 &&
+            product.defaultBoxSalePrice !== line.publicPricePerBox &&
+            hasAnyPermission(user, ['PURCHASE_EDIT_PRICE', 'CATALOG_EDIT'])
+          ) {
             product.defaultBoxSalePrice = line.publicPricePerBox;
             product.updatedAt = nowIso;
             await localDb.products.put(product);
@@ -639,25 +748,29 @@ export class OfflinePharmacyService {
     };
   }): Promise<Product> {
     const { pharmacyId, user, product: draft, openingBatch } = params;
-    if (!hasPermission(user.role, 'CATALOG_EDIT')) {
+    if (!hasPermission(user, 'CATALOG_EDIT')) {
       throw new Error('ليست لديك صلاحية إضافة أو تعديل الأصناف.');
     }
 
     const nowIso = new Date().toISOString();
+    const cleanBarcode = draft.barcode.trim();
+
     const savedProduct: Product = {
       id: draft.id ?? uuid(),
       pharmacyId,
+      ...(draft.catalogId ? { catalogId: draft.catalogId } : {}),
       name: draft.name.trim(),
       activeIngredient: draft.activeIngredient.trim(),
       manufacturer: draft.manufacturer.trim(),
       category: draft.category.trim() || 'عام',
-      barcode: draft.barcode.trim(),
+      barcode: cleanBarcode,
       stripsPerBox: Math.max(1, Math.floor(draft.stripsPerBox || 1)),
       piecesPerStrip: Math.max(1, Math.floor(draft.piecesPerStrip || 1)),
       allowStripSale: draft.stripsPerBox > 1 ? Boolean(draft.allowStripSale) : false,
       allowPieceSale: draft.piecesPerStrip > 1 ? Boolean(draft.allowPieceSale) : false,
       defaultBoxSalePrice: roundMoney(Math.max(0, draft.defaultBoxSalePrice)),
       reorderLevelBoxes: Math.max(0, draft.reorderLevelBoxes || 0),
+      ...(draft.isPinned ? { isPinned: true } : {}),
       updatedAt: nowIso,
     };
 
@@ -698,6 +811,24 @@ export class OfflinePharmacyService {
       'rw',
       [localDb.products, localDb.batches, localDb.auditLogs, localDb.syncQueue],
       async () => {
+        // Prevent duplicate product creation in the same pharmacy when barcode or catalogId already exists!
+        if (!draft.id && (cleanBarcode || draft.catalogId)) {
+          const existingProducts = await localDb.products
+            .where('pharmacyId')
+            .equals(pharmacyId)
+            .toArray();
+          const duplicate = existingProducts.find(
+            (p) =>
+              (cleanBarcode && p.barcode.trim() === cleanBarcode) ||
+              (draft.catalogId && p.catalogId === draft.catalogId)
+          );
+          if (duplicate) {
+            throw new Error(
+              `هذا الصنف مسجل بالفعل في صيدليتك باسم "${duplicate.name}". يمكنك إضافة رصيد له مباشرة بدلاً من تكراره.`
+            );
+          }
+        }
+
         await localDb.products.put(savedProduct);
         if (initialBatch) {
           await localDb.batches.put(initialBatch);
@@ -720,6 +851,166 @@ export class OfflinePharmacyService {
   }
 
   /**
+   * Adds additional stock to an ALREADY existing pharmacy medicine using the existing Batch + ADJUST_STOCK
+   * inventory & synchronization architecture:
+   * - Never creates a duplicate medicine record.
+   * - Never overwrites pharmacy-owned selling price, reorder level, sale-per-strip/tablet settings, or other batches' expiry dates.
+   * - Merges quantity into an existing batch ONLY if batchNumber & expiryDate match; otherwise creates a distinct FEFO batch.
+   */
+  static async addStockToExistingProduct(params: {
+    pharmacyId: string;
+    user: AppUser;
+    productId: string;
+    additionalBoxes: number;
+    extraStrips?: number;
+    expiryDate: string;
+    netCostPerBox?: number;
+    batchNumber?: string;
+    notes?: string;
+  }): Promise<Batch> {
+    const {
+      pharmacyId,
+      user,
+      productId,
+      additionalBoxes,
+      extraStrips = 0,
+      expiryDate,
+      netCostPerBox,
+      batchNumber,
+      notes,
+    } = params;
+
+    if (!hasAnyPermission(user, ['INVENTORY_ADJUST', 'CATALOG_EDIT'])) {
+      throw new Error('ليست لديك صلاحية إضافة رصيد للمخزن.');
+    }
+
+    const cleanBoxes = Math.max(0, Math.floor(additionalBoxes || 0));
+    const cleanStrips = Math.max(0, Math.floor(extraStrips || 0));
+    if (cleanBoxes === 0 && cleanStrips === 0) {
+      throw new Error('أدخل كمية أكبر من صفر لإضافتها للمخزون.');
+    }
+    if (!expiryDate || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      throw new Error('يرجى تحديد تاريخ صلاحية صحيح للتشغيلة المضافة.');
+    }
+
+    const nowIso = new Date().toISOString();
+
+    const updatedBatch = await localDb.transaction(
+      'rw',
+      [localDb.products, localDb.batches, localDb.adjustments, localDb.auditLogs, localDb.syncQueue],
+      async () => {
+        const product = await localDb.products.get(productId);
+        if (!product || product.pharmacyId !== pharmacyId) {
+          throw new Error('الصنف غير موجود في مخزن الصيدلية.');
+        }
+
+        const basePerBox = getBaseUnitsPerBox(product);
+        const deltaBase = cleanBoxes * basePerBox + cleanStrips * product.piecesPerStrip;
+
+        const existingBatches = await localDb.batches
+          .where('productId')
+          .equals(product.id)
+          .toArray();
+
+        const requestedBatchNum = (batchNumber ?? '').trim();
+
+        // Match an existing batch ONLY if expiryDate matches (and batchNumber matches when specified),
+        // so existing expiry dates are NEVER overwritten!
+        let targetBatch = existingBatches.find((b) => {
+          if (b.pharmacyId !== pharmacyId) return false;
+          if (b.expiryDate !== expiryDate) return false;
+          if (requestedBatchNum) {
+            return b.batchNumber.toLowerCase() === requestedBatchNum.toLowerCase();
+          }
+          return Math.abs(b.salePricePerBox - product.defaultBoxSalePrice) < 0.01;
+        });
+
+        const prevBase = targetBatch ? targetBatch.quantityBaseUnits : 0;
+        const resolvedCost =
+          typeof netCostPerBox === 'number' && Number.isFinite(netCostPerBox) && netCostPerBox > 0
+            ? roundMoney(netCostPerBox)
+            : targetBatch
+              ? targetBatch.netCostPerBox
+              : roundMoney(product.defaultBoxSalePrice * 0.8);
+
+        if (targetBatch) {
+          targetBatch = {
+            ...targetBatch,
+            quantityBaseUnits: prevBase + deltaBase,
+            netCostPerBox:
+              typeof netCostPerBox === 'number' && netCostPerBox > 0
+                ? resolvedCost
+                : targetBatch.netCostPerBox,
+            updatedAt: nowIso,
+          };
+        } else {
+          targetBatch = {
+            id: uuid(),
+            pharmacyId,
+            productId: product.id,
+            batchNumber: requestedBatchNum || `ADD-${Date.now().toString().slice(-4)}`,
+            expiryDate,
+            quantityBaseUnits: deltaBase,
+            purchasePricePerBox: resolvedCost,
+            netCostPerBox: resolvedCost,
+            salePricePerBox: product.defaultBoxSalePrice, // Preserves pharmacy's saved selling price
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+        }
+
+        await localDb.batches.put(targetBatch);
+
+        const adjustment: StockAdjustment = {
+          id: uuid(),
+          pharmacyId,
+          productId: product.id,
+          productName: product.name,
+          batchId: targetBatch.id,
+          batchNumber: targetBatch.batchNumber,
+          previousBaseUnits: prevBase,
+          newBaseUnits: targetBatch.quantityBaseUnits,
+          deltaBaseUnits: deltaBase,
+          reason: 'OPENING_BALANCE',
+          notes: notes ?? 'إضافة رصيد سريع لصنف مسجل',
+          createdByUserId: user.id,
+          createdByUserName: user.name,
+          createdAt: nowIso,
+        };
+
+        const auditLog: AuditLogEntry = {
+          id: uuid(),
+          pharmacyId,
+          action: 'STOCK_ADJUSTED',
+          entityType: 'Batch',
+          entityId: targetBatch.id,
+          summary: `إضافة رصيد (+${cleanBoxes} علبة${cleanStrips > 0 ? ` و ${cleanStrips} شريط` : ''}) للصنف "${product.name}" (تشغيلة ${targetBatch.batchNumber} - صلاحية ${targetBatch.expiryDate})`,
+          userId: user.id,
+          userName: user.name,
+          createdAt: nowIso,
+        };
+
+        await localDb.adjustments.put(adjustment);
+        await localDb.auditLogs.put(auditLog);
+        await localDb.syncQueue.put(
+          this.createSyncOp(
+            pharmacyId,
+            user,
+            'ADJUST_STOCK',
+            { adjustment, updatedBatch: targetBatch, auditLog },
+            nowIso
+          )
+        );
+
+        return targetBatch;
+      }
+    );
+
+    void this.syncPendingOperations(pharmacyId);
+    return updatedBatch;
+  }
+
+  /**
    * Stocktaking & Stock Adjustment (الجرد والتسويات والتالف).
    */
   static async adjustBatchStock(params: {
@@ -731,7 +1022,7 @@ export class OfflinePharmacyService {
     notes?: string;
   }): Promise<void> {
     const { pharmacyId, user, batchId, newQuantityBaseUnits, reason, notes } = params;
-    if (!hasPermission(user.role, 'INVENTORY_ADJUST')) {
+    if (!hasPermission(user, 'INVENTORY_ADJUST')) {
       throw new Error('ليست لديك صلاحية إجراء الجرد والتسويات.');
     }
 
@@ -816,6 +1107,9 @@ export class OfflinePharmacyService {
     user: AppUser;
     supplier: Omit<Supplier, 'id' | 'pharmacyId' | 'updatedAt'> & { id?: string };
   }): Promise<Supplier> {
+    if (!hasPermission(params.user, 'SUPPLIERS_MANAGE')) {
+      throw new Error('ليست لديك صلاحية إدارة الموردين.');
+    }
     const nowIso = new Date().toISOString();
     const saved: Supplier = {
       id: params.supplier.id ?? uuid(),
@@ -846,6 +1140,9 @@ export class OfflinePharmacyService {
     supplierId: string;
     amount: number;
   }): Promise<void> {
+    if (!hasPermission(params.user, 'SUPPLIERS_MANAGE')) {
+      throw new Error('ليست لديك صلاحية تسجيل دفعات الموردين.');
+    }
     const nowIso = new Date().toISOString();
     await localDb.transaction(
       'rw',
@@ -886,60 +1183,18 @@ export class OfflinePharmacyService {
   }
 
   /**
-   * Add or Update Staff User (Owner only)
+   * Team member management is now strictly server-enforced over online REST endpoints.
    */
-  static async upsertStaffUser(params: {
+  static async upsertStaffUser(_params: {
     pharmacyId: string;
     actor: AppUser;
     staff: Omit<AppUser, 'id' | 'pharmacyId' | 'createdAt'> & { id?: string };
   }): Promise<AppUser> {
-    if (!hasPermission(params.actor.role, 'MANAGE_USERS')) {
-      throw new Error('إدارة المستخدمين والصلاحيات متاحة لمالك الصيدلية فقط.');
-    }
-    const nowIso = new Date().toISOString();
-    const saved: AppUser = {
-      id: params.staff.id ?? uuid(),
-      pharmacyId: params.pharmacyId,
-      name: params.staff.name.trim(),
-      username: params.staff.username.trim() || 'staff',
-      role: params.staff.role,
-      pinCode: params.staff.pinCode.trim() || '0000',
-      active: params.staff.active,
-      createdAt: nowIso,
-    };
+    throw new Error('إدارة الفريق والصلاحيات تتطلب اتصالاً بالإنترنت وتتم عبر الخادم مباشرة.');
+  }
 
-    const auditLog: AuditLogEntry = {
-      id: uuid(),
-      pharmacyId: params.pharmacyId,
-      action: 'USER_UPDATED',
-      entityType: 'AppUser',
-      entityId: saved.id,
-      summary: `حفظ حساب مستخدم: ${saved.name} (${saved.role})`,
-      userId: params.actor.id,
-      userName: params.actor.name,
-      createdAt: nowIso,
-    };
-
-    await localDb.transaction(
-      'rw',
-      [localDb.users, localDb.auditLogs, localDb.syncQueue],
-      async () => {
-        await localDb.users.put(saved);
-        await localDb.auditLogs.put(auditLog);
-        await localDb.syncQueue.put(
-          this.createSyncOp(
-            params.pharmacyId,
-            params.actor,
-            'UPSERT_USER',
-            { user: saved, auditLog },
-            nowIso
-          )
-        );
-      }
-    );
-
-    void this.syncPendingOperations(params.pharmacyId);
-    return saved;
+  static async removeCachedUser(userId: string): Promise<void> {
+    await localDb.users.delete(userId);
   }
 
   /**
@@ -1124,7 +1379,10 @@ export class OfflinePharmacyService {
   /**
    * Manual JSON Backup Export & Restore (Required by Section 7 of PRD for safe phone migration).
    */
-  static async exportLocalBackup(pharmacyId: string): Promise<CloudSnapshot> {
+  static async exportLocalBackup(pharmacyId: string, actor?: AppUser): Promise<CloudSnapshot> {
+    if (actor && !hasPermission(actor, 'BACKUP_EXPORT')) {
+      throw new Error('ليست لديك صلاحية تصدير النسخة الاحتياطية.');
+    }
     const pharmacy = await localDb.pharmacies.get(pharmacyId);
     if (!pharmacy) throw new Error('لا توجد بيانات صيدلية للتصدير.');
 
@@ -1154,7 +1412,14 @@ export class OfflinePharmacyService {
     };
   }
 
-  static async importLocalBackup(pharmacyId: string, backup: CloudSnapshot): Promise<void> {
+  static async importLocalBackup(
+    pharmacyId: string,
+    backup: CloudSnapshot,
+    actor?: AppUser
+  ): Promise<void> {
+    if (actor && (actor.role !== 'OWNER' || !hasPermission(actor, 'BACKUP_RESTORE'))) {
+      throw new Error('استعادة النسخة الاحتياطية متاحة لمالك الصيدلية فقط.');
+    }
     const normalized: CloudSnapshot = {
       ...backup,
       pharmacy: { ...backup.pharmacy, id: pharmacyId },

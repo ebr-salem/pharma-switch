@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   calculatePurchaseLineCost,
+  hasPermission,
   roundMoney,
   type Product,
 } from '@pharma/shared-domain';
@@ -35,7 +36,12 @@ function defaultExpiryOneYearAhead(): string {
 
 export const PurchasesPage: React.FC = () => {
   const { activePharmacy, activeUser, showToast } = useApp();
-  const [subTab, setSubTab] = useState<'new' | 'suppliers' | 'history'>('new');
+  const canCreatePurchase = activeUser ? hasPermission(activeUser, 'PURCHASE_CREATE') : false;
+  const canEditPrice = activeUser ? hasPermission(activeUser, 'PURCHASE_EDIT_PRICE') : false;
+  const canManageSuppliers = activeUser ? hasPermission(activeUser, 'SUPPLIERS_MANAGE') : false;
+  const [subTab, setSubTab] = useState<'new' | 'suppliers' | 'history'>(
+    canCreatePurchase ? 'new' : 'suppliers'
+  );
 
   const suppliers =
     useLiveQuery(async () => {
@@ -503,13 +509,14 @@ export const PurchasesPage: React.FC = () => {
                           type="number"
                           min={0.5}
                           step="0.25"
+                          disabled={!canEditPrice}
                           value={line.publicPricePerBox}
                           onChange={(e) =>
                             updateLine({
                               publicPricePerBox: Math.max(0, Number(e.target.value || 0)),
                             })
                           }
-                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num"
+                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num disabled:opacity-60"
                         />
                       </div>
 
@@ -522,13 +529,14 @@ export const PurchasesPage: React.FC = () => {
                           min={0}
                           max={99}
                           step="0.5"
+                          disabled={!canEditPrice}
                           value={line.pharmacistDiscountPct}
                           onChange={(e) =>
                             updateLine({
                               pharmacistDiscountPct: Math.max(0, Number(e.target.value || 0)),
                             })
                           }
-                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num"
+                          className="ps-input px-2.5 py-2 min-h-[40px] font-black text-sm text-center ps-num disabled:opacity-60"
                         />
                       </div>
 
@@ -620,7 +628,8 @@ export const PurchasesPage: React.FC = () => {
                   <div className="sm:col-span-4">
                     <button
                       type="submit"
-                      className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
+                      disabled={!canCreatePurchase}
+                      className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
                     >
                       <Check className="w-5 h-5 shrink-0" />
                       <span>اعتماد الفاتورة وتغذية المخزن</span>
@@ -643,14 +652,16 @@ export const PurchasesPage: React.FC = () => {
                 تواصل مع المندوب مباشرة أو سجّل دفعات السداد
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowAddSupplier(true)}
-              className="ps-btn-primary text-xs sm:text-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة مورد / مخزن</span>
-            </button>
+            {canManageSuppliers && (
+              <button
+                type="button"
+                onClick={() => setShowAddSupplier(true)}
+                className="ps-btn-primary text-xs sm:text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة مورد / مخزن</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -699,7 +710,7 @@ export const PurchasesPage: React.FC = () => {
                       <span>طلب نواقص واتساب</span>
                     </a>
                   )}
-                  {sup.balanceDue > 0 && (
+                  {canManageSuppliers && sup.balanceDue > 0 && (
                     <button
                       type="button"
                       onClick={() => {

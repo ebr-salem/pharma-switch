@@ -1,10 +1,23 @@
 import { z } from 'zod';
+import type { Permission } from '../permissions/RolePermissions.js';
 
 export type UnitType = 'BOX' | 'STRIP' | 'PIECE';
 
-export type UserRole = 'OWNER' | 'PHARMACIST' | 'ASSISTANT';
+/**
+ * Pharmacy team roles:
+ * - OWNER: pharmacy owner (full control, protected from every other member).
+ * - ADMIN: additional administrator created by the Owner (broad defaults, customizable by the Owner).
+ * - STAFF: operational employee (limited defaults, customizable by Owner/authorized Admin).
+ */
+export type UserRole = 'OWNER' | 'ADMIN' | 'STAFF';
 
-export type PaymentMethod = 'CASH' | 'INSTAPAY' | 'WALLET' | 'CARD';
+/** Pre-RBAC roles kept only for backward-compatible reads & reversible migration. */
+export type LegacyUserRole = 'PHARMACIST' | 'ASSISTANT';
+
+export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'REMOVED';
+
+export const PAYMENT_METHODS = ['CASH', 'INSTAPAY', 'WALLET', 'CARD'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export type AdjustmentReason = 'STOCKTAKE' | 'DAMAGED' | 'EXPIRED_WRITE_OFF' | 'OPENING_BALANCE' | 'CORRECTION';
 
@@ -14,7 +27,25 @@ export interface PharmacyProfile {
   phone: string;
   address: string;
   isDemo?: boolean;
+  ownerUserId?: string;
   createdAt: string;
+}
+
+/** Explicit per-member deviations from the role's default permission set. */
+export interface PermissionOverrides {
+  granted: Permission[];
+  revoked: Permission[];
+}
+
+/**
+ * Offline PIN verifier (PBKDF2-SHA256). Lets a shared terminal unlock a member while offline
+ * without ever storing or syncing the plaintext PIN. The server keeps a separate scrypt hash.
+ */
+export interface PinVerifier {
+  algo: 'PBKDF2-SHA256';
+  iterations: number;
+  salt: string; // hex
+  hash: string; // hex
 }
 
 export interface AppUser {
@@ -22,15 +53,33 @@ export interface AppUser {
   pharmacyId: string;
   name: string;
   username: string;
+  /** Optional member phone / WhatsApp number for direct invite sharing. */
+  phone?: string;
   role: UserRole;
-  pinCode: string; // Quick 4-digit PIN for fast shift/cashier switching on mobile
+  /**
+   * DEPRECATED plaintext PIN. Only ever present for public demo pharmacies (known demo PINs).
+   * Real pharmacies receive `pinVerifier` instead; the server never returns a real PIN.
+   */
+  pinCode?: string;
+  pinVerifier?: PinVerifier;
+  /** True when the PIN was set by someone else / is a weak legacy default and must be changed by the member. */
+  pinSetupRequired?: boolean;
+  /** Kept for backward compatibility; mirrors `status === 'ACTIVE'`. */
   active: boolean;
+  status?: UserStatus;
+  statusChangedAt?: string;
+  permissionOverrides?: PermissionOverrides;
+  /** Original pre-RBAC role (set by the roles migration so it can be reversed). */
+  legacyRole?: LegacyUserRole;
+  createdByUserId?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Product {
   id: string;
   pharmacyId: string;
+  catalogId?: string;       // Optional link to CentralCatalogItem.id (never alters existing MVP fields)
   name: string;             // Commercial name (Arabic / English, e.g. "بنادول إكسترا - Panadol Extra")
   activeIngredient: string; // المادة الفعالة
   manufacturer: string;     // الشركة المنتجة
@@ -42,7 +91,83 @@ export interface Product {
   allowPieceSale: boolean;
   defaultBoxSalePrice: number; // Latest public price per Box (EGP)
   reorderLevelBoxes: number;   // حد إعادة الطلب بالعلبة
+  /** True when pinned to the POS quick-access bar for fast-moving sales. */
+  isPinned?: boolean;
   updatedAt: string;
+}
+
+export type CatalogAliasType =
+  | 'OFFICIAL_AR'
+  | 'OFFICIAL_EN'
+  | 'VERIFIED_BRAND_AR'
+  | 'VERIFIED_BRAND_EN'
+  | 'ACTIVE_INGREDIENT_AR'
+  | 'ACTIVE_INGREDIENT_EN'
+  | 'PHONETIC_VERIFIED';
+
+export interface CatalogVerifiedAlias {
+  alias: string;
+  normalizedAlias: string;
+  aliasType: CatalogAliasType;
+}
+
+export interface CentralCatalogItem {
+  id: string;
+  arabicName: string;
+  englishName: string;
+  displayName: string;
+  activeIngredient: string;
+  activeIngredientAr?: string;
+  barcode: string;
+  barcodeValid?: boolean;
+  strength: string;
+  dosageForm: string;
+  packageDescription: string;
+  stripsPerBox: number | null;
+  piecesPerStrip: number | null;
+  packageReliable: boolean;
+  manufacturer: string;
+  category: string;
+  referencePrice: number | null;
+  oldReferencePrice?: number | null;
+  verifiedAliases: string[];
+  normalizedSearchText?: string;
+  source: string;
+  catalogVersion: number;
+  isDiscontinued?: boolean;
+  updatedAt: string;
+}
+
+export type SearchMatchTier =
+  | 'EXACT_BARCODE'
+  | 'EXACT_OFFICIAL_NAME'
+  | 'EXACT_VERIFIED_ALIAS'
+  | 'STRONG_PREFIX'
+  | 'CROSS_LANGUAGE_ALIAS'
+  | 'ACTIVE_INGREDIENT'
+  | 'FUZZY_TYPO';
+
+export interface UnifiedMedicineSearchResult {
+  key: string;
+  source: 'PHARMACY_ONLY' | 'PHARMACY_AND_CATALOG' | 'CENTRAL_CATALOG';
+  matchTier: SearchMatchTier;
+  score: number;
+  displayName: string;
+  arabicName: string;
+  englishName: string;
+  activeIngredient: string;
+  barcode: string;
+  strength: string;
+  dosageForm: string;
+  packageDescription: string;
+  manufacturer: string;
+  category: string;
+  stripsPerBox: number | null;
+  piecesPerStrip: number | null;
+  packageReliable: boolean;
+  suggestedPublicPrice: number | null;
+  catalogItem?: CentralCatalogItem;
+  existingProduct?: Product;
 }
 
 export interface Batch {
@@ -155,6 +280,10 @@ export interface SaleInvoice {
   createdByUserId: string;
   createdByUserName: string;
   createdAt: string;
+  /** Who returned/voided the invoice (original creator above is never overwritten). */
+  statusChangedAt?: string;
+  statusChangedByUserId?: string;
+  statusChangedByUserName?: string;
 }
 
 export interface StockAdjustment {
@@ -174,27 +303,56 @@ export interface StockAdjustment {
   createdAt: string;
 }
 
+export const AUDIT_ACTIONS = [
+  'SALE_CREATED',
+  'SALE_RETURNED',
+  'SALE_VOIDED',
+  'PURCHASE_RECEIVED',
+  'PURCHASE_RETURNED',
+  'PRODUCT_UPSERTED',
+  'PRODUCT_DELETED',
+  'PRICE_CHANGED',
+  'STOCK_ADJUSTED',
+  'SUPPLIER_UPSERTED',
+  'SUPPLIER_PAYMENT',
+  'USER_UPDATED',
+  'USER_CREATED',
+  'USER_ROLE_CHANGED',
+  'USER_PERMISSIONS_CHANGED',
+  'USER_PIN_CHANGED',
+  'USER_SUSPENDED',
+  'USER_REACTIVATED',
+  'USER_REMOVED',
+  'USER_DELETED',
+  'USER_LOCKED_OUT',
+  'ROLES_MIGRATED',
+  'OPERATION_REJECTED',
+  'BACKUP_RESTORED',
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
 export interface AuditLogEntry {
   id: string;
   pharmacyId: string;
-  action:
-    | 'SALE_CREATED'
-    | 'SALE_RETURNED'
-    | 'SALE_VOIDED'
-    | 'PURCHASE_RECEIVED'
-    | 'PURCHASE_RETURNED'
-    | 'PRODUCT_UPSERTED'
-    | 'PRODUCT_DELETED'
-    | 'STOCK_ADJUSTED'
-    | 'SUPPLIER_PAYMENT'
-    | 'USER_UPDATED'
-    | 'BACKUP_RESTORED';
+  action: AuditAction;
   entityType: string;
   entityId: string;
   summary: string;
+  /** Acting member (for SYSTEM entries: 'system'). */
   userId: string;
   userName: string;
   createdAt: string;
+  /** USER = a pharmacy member; SYSTEM = server process/migration. Missing on legacy entries (= USER). */
+  actorType?: 'USER' | 'SYSTEM';
+  /** Snapshot of relevant fields before/after a sensitive change (never contains secrets). */
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  result?: 'SUCCESS' | 'DENIED';
+  /** Where the entry was produced: offline device sync queue or an online server endpoint. */
+  source?: 'DEVICE_SYNC' | 'SERVER';
+  /** Server receipt time (createdAt keeps the original device time for offline operations). */
+  receivedAt?: string;
 }
 
 export type SyncOperationType =
@@ -217,6 +375,8 @@ export interface SyncOperation {
   userId: string;
   userName: string;
   clientTimestamp: string;
+  /** HMAC proof tying offline operation to the authenticated shift user without storing plaintext PINs. */
+  actorProof?: string;
   status: 'PENDING' | 'SYNCING' | 'SYNCED' | 'CONFLICT';
   retryCount: number;
   errorMessage?: string;
@@ -241,4 +401,5 @@ export const SyncOperationSchema = z.object({
   userId: z.string(),
   userName: z.string(),
   clientTimestamp: z.string(),
+  actorProof: z.string().max(256).optional(),
 });

@@ -1,9 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { AppUser, PharmacyProfile } from '@pharma/shared-domain';
+import {
+  hasAnyPermission,
+  isMemberActive,
+  type AppUser,
+  type PharmacyProfile,
+} from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { ApiClient } from '../../infrastructure/api/ApiClient';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
+import { CatalogSearchService } from '../../application/CatalogSearchService';
+import type { Locale } from '../i18n/teamTranslations';
 
 export type NavTab = 'pos' | 'purchases' | 'inventory' | 'dashboard' | 'settings';
 
@@ -24,6 +31,9 @@ interface AppContextValue {
   pharmacyUsers: AppUser[];
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  sessionMode: 'TERMINAL' | 'PERSONAL';
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
   isOnline: boolean;
   isSimulatedOffline: boolean;
   toggleSimulatedOffline: () => void;
@@ -31,6 +41,7 @@ interface AppContextValue {
   isSyncing: boolean;
   triggerSyncNow: () => Promise<void>;
   switchActiveUser: (userId: string, pinCode: string) => Promise<void>;
+  lockCurrentShift: () => Promise<void>;
   logoutPharmacy: () => Promise<void>;
   showToast: (text: string, type?: 'success' | 'error' | 'info') => void;
   canInstallPwa: boolean;
@@ -40,8 +51,54 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+export function canAccessNavTab(user: AppUser, tab: NavTab): boolean {
+  if (!isMemberActive(user)) return false;
+  switch (tab) {
+    case 'pos':
+      return hasAnyPermission(user, ['POS_SELL', 'POS_RETURN', 'SALES_VIEW_OWN', 'SALES_VIEW_ALL']);
+    case 'purchases':
+      return hasAnyPermission(user, ['PURCHASE_CREATE', 'SUPPLIERS_MANAGE']);
+    case 'dashboard':
+      return hasAnyPermission(user, [
+        'SALES_VIEW_ALL',
+        'VIEW_PROFIT_NUMBERS',
+        'VIEW_EMPLOYEE_PERFORMANCE',
+        'VIEW_PAYMENT_BREAKDOWN',
+      ]);
+    case 'inventory':
+    case 'settings':
+    default:
+      return true;
+  }
+}
+
+const VALID_NAV_TABS: readonly NavTab[] = ['pos', 'purchases', 'inventory', 'dashboard', 'settings'];
+
+function readInitialNavTab(): NavTab {
+  const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (VALID_NAV_TABS.includes(hash as NavTab)) {
+    return hash as NavTab;
+  }
+  const saved = localStorage.getItem('pharma_active_tab');
+  if (saved && VALID_NAV_TABS.includes(saved as NavTab)) {
+    return saved as NavTab;
+  }
+  return 'pos';
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<NavTab>('pos');
+  const [activeTab, setActiveTabState] = useState<NavTab>(() => readInitialNavTab());
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    localStorage.setItem('pharma_active_tab', tab);
+    if (!window.location.hash.startsWith('#activate')) {
+      window.history.replaceState(null, '', `${window.location.pathname}#${tab}`);
+    }
+  }, []);
+  const [locale, setLocaleState] = useState<Locale>(() => {
+    const saved = localStorage.getItem('pharma_locale');
+    return saved === 'en' ? 'en' : 'ar';
+  });
   const [isOnline, setIsOnline] = useState<boolean>(() => ApiClient.isEffectivelyOnline());
   const [isSimulatedOffline, setIsSimulatedOffline] = useState<boolean>(() =>
     ApiClient.isSimulatedOffline()
@@ -50,6 +107,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
+
+  const setLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    localStorage.setItem('pharma_locale', next);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'en' ? 'ltr' : 'rtl';
+  }, [locale]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'success') => {
     const id = Date.now() + Math.random();
@@ -69,6 +136,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return rec?.value ?? null;
   }, []);
 
+  const sessionModeRaw = useLiveQuery(async () => {
+    const rec = await localDb.meta.get('sessionMode');
+    return rec?.value === 'PERSONAL' ? 'PERSONAL' : 'TERMINAL';
+  }, []);
+  const sessionMode: 'TERMINAL' | 'PERSONAL' = sessionModeRaw ?? 'TERMINAL';
+
   const activePharmacy = useLiveQuery(async () => {
     if (!activePharmacyId) return null;
     return (await localDb.pharmacies.get(activePharmacyId)) ?? null;
@@ -79,8 +152,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return localDb.users.where('pharmacyId').equals(activePharmacyId).toArray();
   }, [activePharmacyId]) ?? [];
 
-  const activeUser =
-    pharmacyUsers.find((u) => u.id === activeUserId) ?? pharmacyUsers[0] ?? null;
+  // Security invariant: never fall back to pharmacyUsers[0] (often the Owner)!
+  const candidateUser = activeUserId ? pharmacyUsers.find((u) => u.id === activeUserId) ?? null : null;
+  const activeUser = candidateUser && isMemberActive(candidateUser) ? candidateUser : null;
 
   const pendingSyncCount = useLiveQuery(async () => {
     if (!activePharmacyId) return 0;
@@ -93,10 +167,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [activePharmacyId]);
 
+  // Redirect away from tabs the current user no longer has permission to access
+  useEffect(() => {
+    if (!activeUser) return;
+    if (!canAccessNavTab(activeUser, activeTab)) {
+      if (canAccessNavTab(activeUser, 'pos')) setActiveTab('pos');
+      else setActiveTab('inventory');
+    }
+  }, [activeUser, activeTab]);
+
+  const logoutPharmacy = useCallback(async () => {
+    if (pendingSyncCount > 0 && ApiClient.isEffectivelyOnline() && activePharmacyId) {
+      await OfflinePharmacyService.syncPendingOperations(activePharmacyId);
+    }
+    ApiClient.setToken(null);
+    OfflinePharmacyService.clearActorProofKeys();
+    localStorage.removeItem('pharma_active_tab');
+    await localDb.meta.delete('activePharmacyId');
+    await localDb.meta.delete('activeUserId');
+    await localDb.meta.delete('sessionMode');
+    setActiveTabState('pos');
+    if (window.location.hash && !window.location.hash.startsWith('#activate')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, [pendingSyncCount, activePharmacyId]);
+
+  const lockCurrentShift = useCallback(async () => {
+    await localDb.meta.delete('activeUserId');
+    showToast(
+      locale === 'en' ? 'Shift locked. Enter your PIN to resume.' : 'تم قفل الوردية. أدخل رمز الـ PIN للمتابعة.',
+      'info'
+    );
+  }, [locale, showToast]);
+
+  // Handle server-side session revocation / suspension events cleanly
+  useEffect(() => {
+    const onAuthError = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ status?: number; code?: string; error?: string }>).detail;
+      const message =
+        detail?.error ??
+        (locale === 'en'
+          ? 'Your session or permissions changed. Please sign in again.'
+          : 'تغيرت صلاحياتك أو انتهت الجلسة. يرجى تسجيل الدخول مجدداً.');
+
+      if (sessionMode === 'PERSONAL') {
+        showToast(message, 'error');
+        void logoutPharmacy();
+      } else {
+        void localDb.meta.delete('activeUserId');
+        showToast(message, 'info');
+      }
+    };
+
+    window.addEventListener('pharma-auth-error', onAuthError);
+    return () => window.removeEventListener('pharma-auth-error', onAuthError);
+  }, [sessionMode, locale, showToast, logoutPharmacy]);
+
   const triggerSyncNow = useCallback(async () => {
     if (!activePharmacyId) return;
     if (!ApiClient.isEffectivelyOnline()) {
-      showToast('أنت في وضع عدم الاتصال حالياً. كل العمليات محفوظة بأمان على جهازك.', 'info');
+      showToast(
+        locale === 'en'
+          ? 'You are offline. All operations are safely saved on this device.'
+          : 'أنت في وضع عدم الاتصال حالياً. كل العمليات محفوظة بأمان على جهازك.',
+        'info'
+      );
       return;
     }
     setIsSyncing(true);
@@ -105,20 +240,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         forcePull: true,
       });
       if (res.syncedCount > 0) {
-        showToast(`تم رفع ${res.syncedCount} عملية وتحديث البيانات من السحابة بنجاح`, 'success');
+        showToast(
+          locale === 'en'
+            ? `Synced ${res.syncedCount} operation(s) and updated cloud data.`
+            : `تم رفع ${res.syncedCount} عملية وتحديث البيانات من السحابة بنجاح`,
+          'success'
+        );
       } else if (res.online) {
-        showToast('تمت المزامنة وتحديث كافة البيانات من السحابة بنجاح', 'success');
+        showToast(
+          locale === 'en'
+            ? 'Synced and refreshed all data from the cloud.'
+            : 'تمت المزامنة وتحديث كافة البيانات من السحابة بنجاح',
+          'success'
+        );
       }
     } finally {
       setIsSyncing(false);
     }
-  }, [activePharmacyId, showToast]);
+  }, [activePharmacyId, locale, showToast]);
 
-  // Two-Way Sync Triggers:
-  // 1) Immediate on internet reconnect ('online') & app open / tab focus ('visibilitychange' / 'focus')
-  // 2) Real-Time SSE stream (/api/sync/events) for sub-second multi-device updates
-  // 3) Lightweight 12s status check fallback when tab is visible
-  // 4) Manual sync button (triggerSyncNow)
+  // Two-Way Sync Triggers
   useEffect(() => {
     const updateNetState = () => {
       const online = ApiClient.isEffectivelyOnline();
@@ -145,12 +286,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('focus', onVisibilityOrFocus);
     document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
-    // Trigger full two-way sync on initial mount when pharmacy is active
     if (activePharmacyId && ApiClient.isEffectivelyOnline()) {
       void OfflinePharmacyService.synchronizePharmacy(activePharmacyId);
+      void CatalogSearchService.syncLocalCatalogCacheInBackground();
     }
 
-    // Lightweight periodic revision check while tab is visible (resilient fallback)
     const fallbackTimer = window.setInterval(() => {
       if (
         activePharmacyId &&
@@ -171,7 +311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [activePharmacyId]);
 
-  // Real-Time Server-Sent Events (SSE) subscription for instant multi-device updates
+  // Real-Time Server-Sent Events (SSE) subscription for instant multi-device & permission updates
   useEffect(() => {
     if (!activePharmacyId || !isOnline || !ApiClient.hasToken()) {
       return;
@@ -194,9 +334,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await ApiClient.connectSyncEventsStream({
           signal: controller.signal,
           onEvent: (evt) => {
-            backoffMs = 1500; // Reset backoff on healthy stream data
+            backoffMs = 1500;
             if (evt.pharmacyId !== activePharmacyId) return;
-            // Ignore self-echo when we already pushed from this tab unless revision jumped higher
             if (
               evt.type === 'SYNC_UPDATED' &&
               evt.sourceDeviceId &&
@@ -210,7 +349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
         });
       } catch {
-        // Stream ended or dropped; schedule reconnect below if still active & online
+        // Stream dropped; reconnect below
       }
 
       if (!cancelled && ApiClient.isEffectivelyOnline()) {
@@ -248,34 +387,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const next = !ApiClient.isSimulatedOffline();
     ApiClient.setSimulatedOffline(next);
     if (next) {
-      showToast('تم تفعيل محاكاة انقطاع الإنترنت! جرّب البيع الآن وستُحفظ الفواتير محلياً.', 'info');
+      showToast(
+        locale === 'en'
+          ? 'Offline simulation enabled! Sales will be saved locally.'
+          : 'تم تفعيل محاكاة انقطاع الإنترنت! جرّب البيع الآن وستُحفظ الفواتير محلياً.',
+        'info'
+      );
     } else {
-      showToast('عاد الاتصال بالسحابة — جاري مزامنة العمليات المعلقة تلقائياً...', 'success');
+      showToast(
+        locale === 'en'
+          ? 'Back online — syncing pending operations automatically...'
+          : 'عاد الاتصال بالسحابة — جاري مزامنة العمليات المعلقة تلقائياً...',
+        'success'
+      );
     }
-  }, [showToast]);
+  }, [locale, showToast]);
 
   const switchActiveUser = useCallback(
     async (userId: string, pinCode: string) => {
+      if (!activePharmacyId) throw new Error('لا توجد صيدلية نشطة.');
       const target = pharmacyUsers.find((u) => u.id === userId);
-      if (!target) throw new Error('المستخدم غير موجود.');
-      if (target.pinCode !== pinCode.trim()) {
-        throw new Error('رمز الـ PIN غير صحيح.');
-      }
-      await localDb.meta.put({ key: 'activeUserId', value: target.id });
-      showToast(`تم التبديل إلى: ${target.name}`, 'success');
-    },
-    [pharmacyUsers, showToast]
-  );
+      if (!target) throw new Error(locale === 'en' ? 'Member not found.' : 'المستخدم غير موجود.');
 
-  const logoutPharmacy = useCallback(async () => {
-    if (pendingSyncCount > 0 && ApiClient.isEffectivelyOnline() && activePharmacyId) {
-      await OfflinePharmacyService.syncPendingOperations(activePharmacyId);
-    }
-    ApiClient.setToken(null);
-    await localDb.meta.delete('activePharmacyId');
-    await localDb.meta.delete('activeUserId');
-    setActiveTab('pos');
-  }, [pendingSyncCount, activePharmacyId]);
+      const verified = await OfflinePharmacyService.verifyAndSwitchUser({
+        pharmacyId: activePharmacyId,
+        targetUser: target,
+        pinCode,
+        isDemo: Boolean(activePharmacy?.isDemo),
+      });
+      showToast(
+        locale === 'en' ? `Switched to: ${verified.name}` : `تم التبديل إلى: ${verified.name}`,
+        'success'
+      );
+    },
+    [activePharmacyId, activePharmacy?.isDemo, pharmacyUsers, locale, showToast]
+  );
 
   const installPwa = useCallback(async () => {
     if (!deferredPrompt) return;
@@ -292,6 +438,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pharmacyUsers,
         activeTab,
         setActiveTab,
+        sessionMode,
+        locale,
+        setLocale,
         isOnline,
         isSimulatedOffline,
         toggleSimulatedOffline,
@@ -299,6 +448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isSyncing,
         triggerSyncNow,
         switchActiveUser,
+        lockCurrentShift,
         logoutPharmacy,
         showToast,
         canInstallPwa: Boolean(deferredPrompt),
@@ -308,11 +458,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     >
       {children}
 
-      {/* Floating Crisp Toast Stack (Anchored away from RTL primary search & titles) */}
       <div
         role="status"
         aria-live="polite"
-        className="fixed top-16 inset-x-3 sm:inset-x-auto sm:left-5 z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none"
+        className={`fixed top-16 inset-x-3 sm:inset-x-auto ${locale === 'en' ? 'sm:right-5' : 'sm:left-5'} z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none`}
       >
         {toasts.map((t) => (
           <div

@@ -12,12 +12,20 @@ import {
   TrendingUp,
   Truck,
 } from 'lucide-react';
-import { computeDailyOwnerSummary, hasPermission } from '@pharma/shared-domain';
+import {
+  computeDailyOwnerSummary,
+  computeEmployeeAccountabilityReport,
+  getPaymentMethodLabel,
+  getRoleLabelArabic,
+  getRoleLabelEnglish,
+  hasPermission,
+} from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { useApp } from '../context/AppContext';
+import { t } from '../i18n/teamTranslations';
 
 export const DashboardPage: React.FC = () => {
-  const { activePharmacy, activeUser, setActiveTab } = useApp();
+  const { activePharmacy, activeUser, pharmacyUsers, setActiveTab, locale } = useApp();
 
   const products =
     useLiveQuery(async () => {
@@ -54,12 +62,27 @@ export const DashboardPage: React.FC = () => {
     [products, batches, sales, suppliers]
   );
 
-  const canSeeProfit = activeUser ? hasPermission(activeUser.role, 'VIEW_PROFIT_NUMBERS') : false;
+  const canSeeProfit = activeUser ? hasPermission(activeUser, 'VIEW_PROFIT_NUMBERS') : false;
+  const canSeePayments = activeUser ? hasPermission(activeUser, 'VIEW_PAYMENT_BREAKDOWN') : false;
+  const canSeeEmployeePerf = activeUser
+    ? hasPermission(activeUser, 'VIEW_EMPLOYEE_PERFORMANCE')
+    : false;
 
-  const electronicTotal =
-    summary.todayPaymentBreakdown.INSTAPAY +
-    summary.todayPaymentBreakdown.WALLET +
-    summary.todayPaymentBreakdown.CARD;
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const teamToday = useMemo(() => {
+    if (!canSeeEmployeePerf) return null;
+    return computeEmployeeAccountabilityReport({
+      users: pharmacyUsers,
+      sales,
+      purchases: [],
+      adjustments: [],
+      auditLogs: [],
+      fromDateIso: todayIso,
+      toDateIso: todayIso,
+    });
+  }, [canSeeEmployeePerf, pharmacyUsers, sales, todayIso]);
+
+  void summary.todayPaymentBreakdown;
 
   return (
     <div className="p-3 sm:p-5 max-w-6xl mx-auto space-y-5">
@@ -90,8 +113,15 @@ export const DashboardPage: React.FC = () => {
               <span className="text-xs font-extrabold text-slate-500">ج.م</span>
             </div>
             <div className="text-[11px] text-slate-600 font-semibold mt-1.5 leading-relaxed">
-              {summary.todayInvoicesCount} فاتورة • نقدي: {summary.todayPaymentBreakdown.CASH} ج | إلكتروني:{' '}
-              {electronicTotal} ج
+              {summary.todayInvoicesCount} {t(locale, 'فاتورة', 'invoices')}
+              {canSeePayments && (
+                <>
+                  {' '}• {getPaymentMethodLabel('CASH', locale)}: {summary.todayPaymentBreakdown.CASH} |{' '}
+                  {getPaymentMethodLabel('INSTAPAY', locale)}: {summary.todayPaymentBreakdown.INSTAPAY} |{' '}
+                  {t(locale, 'محافظ/فيزا', 'Wallet/Card')}:{' '}
+                  {summary.todayPaymentBreakdown.WALLET + summary.todayPaymentBreakdown.CARD}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -189,6 +219,89 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Today's Team Sales & Payment Accountability Card */}
+      {canSeeEmployeePerf && teamToday && (
+        <div className="ps-card p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 flex-wrap">
+            <div>
+              <h3 className="font-extrabold text-sm sm:text-base text-ps-navy">
+                {t(locale, 'مبيعات الموظفين اليوم وتوزيع طرق الدفع', "Today's Team Sales & Payment Breakdown")}
+              </h3>
+              <p className="text-[11px] text-ps-muted font-semibold">
+                {t(
+                  locale,
+                  'متابعة دقيقة لمبيعات كل موظف (نقدي، إنستاباي، فودافون كاش / محافظ، بطاقة)',
+                  'Track each employee’s completed sales and payment methods'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 border border-brand-200 text-xs font-extrabold transition-colors shrink-0"
+            >
+              {t(locale, 'التقرير الكامل والفريق', 'Full Report & Team')}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {teamToday.employees.map((emp) => (
+              <div
+                key={emp.userId}
+                className="p-3.5 rounded-xl bg-ps-recessed border border-ps-border space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-ps-navy truncate">{emp.userName}</div>
+                    <div className="text-[11px] text-slate-500 font-semibold">
+                      {locale === 'en' ? getRoleLabelEnglish(emp.role) : getRoleLabelArabic(emp.role)}
+                      {emp.status !== 'ACTIVE' ? ` • ${emp.status}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-left ps-num shrink-0">
+                    <div className="font-black text-brand-800 text-sm">
+                      {emp.completedSalesTotal} ج.م
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-bold">
+                      {emp.completedSalesCount} {t(locale, 'فاتورة', 'inv')}
+                    </div>
+                  </div>
+                </div>
+                {canSeePayments && (
+                  <div className="flex flex-wrap gap-1 pt-1.5 border-t border-slate-200/70 ps-num">
+                    {emp.paymentBreakdown.CASH > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-ps-border text-[10px] font-bold">
+                        {t(locale, 'نقدي', 'Cash')}: {emp.paymentBreakdown.CASH}
+                      </span>
+                    )}
+                    {emp.paymentBreakdown.INSTAPAY > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 text-[10px] font-bold">
+                        InstaPay: {emp.paymentBreakdown.INSTAPAY}
+                      </span>
+                    )}
+                    {emp.paymentBreakdown.WALLET > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold">
+                        {t(locale, 'محفظة', 'Wallet')}: {emp.paymentBreakdown.WALLET}
+                      </span>
+                    )}
+                    {emp.paymentBreakdown.CARD > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-900 text-[10px] font-bold">
+                        {t(locale, 'فيزا', 'Card')}: {emp.paymentBreakdown.CARD}
+                      </span>
+                    )}
+                    {emp.completedSalesCount === 0 && (
+                      <span className="text-[10px] text-slate-400 font-semibold">
+                        {t(locale, 'لا توجد مبيعات اليوم', 'No sales today')}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Actionable Operational Panels */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

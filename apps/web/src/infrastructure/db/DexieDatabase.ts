@@ -3,6 +3,7 @@ import type {
   AppUser,
   AuditLogEntry,
   Batch,
+  CentralCatalogItem,
   PharmacyProfile,
   Product,
   PurchaseInvoice,
@@ -29,6 +30,7 @@ export class PharmaLocalDB extends Dexie {
   auditLogs!: Table<AuditLogEntry, string>;
   syncQueue!: Table<SyncOperation, string>;
   meta!: Table<LocalMetaRecord, string>;
+  catalogCache!: Table<CentralCatalogItem, string>;
 
   constructor() {
     super('PharmaOfflineFirstDB_v1');
@@ -44,6 +46,22 @@ export class PharmaLocalDB extends Dexie {
       auditLogs: 'id, pharmacyId, action, createdAt',
       syncQueue: 'id, pharmacyId, status, clientTimestamp',
       meta: 'key',
+    });
+
+    // Version 2: Adds local central catalog & verified-alias cache without altering existing pharmacy stores
+    this.version(2).stores({
+      pharmacies: 'id, phone',
+      users: 'id, pharmacyId, username, role',
+      suppliers: 'id, pharmacyId, name',
+      products: 'id, pharmacyId, barcode, name, category, catalogId',
+      batches: 'id, pharmacyId, productId, expiryDate, batchNumber',
+      purchases: 'id, pharmacyId, supplierId, createdAt',
+      sales: 'id, pharmacyId, receiptNumber, status, createdAt',
+      adjustments: 'id, pharmacyId, productId, batchId, createdAt',
+      auditLogs: 'id, pharmacyId, action, createdAt',
+      syncQueue: 'id, pharmacyId, status, clientTimestamp',
+      meta: 'key',
+      catalogCache: 'id, barcode, catalogVersion',
     });
   }
 }

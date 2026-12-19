@@ -1,42 +1,111 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  CheckCircle2,
+  Bot,
+  ChevronDown,
   Download,
   FileJson,
+  Loader2,
   LogOut,
   ScrollText,
-  Shield,
+  ShieldAlert,
   Upload,
-  UserPlus,
-  X,
 } from 'lucide-react';
 import {
-  getRoleLabelArabic,
   hasPermission,
   type AuditLogEntry,
-  type UserRole,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
-import type { CloudSnapshot } from '../../infrastructure/api/ApiClient';
+import { ApiClient, type CloudSnapshot } from '../../infrastructure/api/ApiClient';
 import { useApp } from '../context/AppContext';
+import { t } from '../i18n/teamTranslations';
+import { MySecurityCard } from '../components/team/MySecurityCard';
+import { TeamManagementSection } from '../components/team/TeamManagementSection';
+import { EmployeeAccountabilitySection } from '../components/team/EmployeeAccountabilitySection';
 
-function getAuditDotColor(action: AuditLogEntry['action']): string {
-  switch (action) {
+type AuditCategory = 'ALL' | 'SALES' | 'INVENTORY' | 'TEAM';
+
+const AUDIT_PAGE_SIZE = 40;
+
+function getAuditDotColor(entry: AuditLogEntry): string {
+  if (entry.result === 'DENIED') return 'bg-red-600';
+  switch (entry.action) {
     case 'SALE_CREATED':
     case 'SUPPLIER_PAYMENT':
+    case 'USER_REACTIVATED':
       return 'bg-emerald-500';
     case 'SALE_VOIDED':
     case 'PRODUCT_DELETED':
+    case 'USER_REMOVED':
+    case 'USER_DELETED':
+    case 'USER_LOCKED_OUT':
       return 'bg-red-500';
     case 'SALE_RETURNED':
     case 'PURCHASE_RETURNED':
     case 'STOCK_ADJUSTED':
+    case 'PRICE_CHANGED':
+    case 'USER_SUSPENDED':
       return 'bg-amber-500';
     default:
       return 'bg-brand-600';
   }
+}
+
+function matchesCategory(action: AuditLogEntry['action'], category: AuditCategory): boolean {
+  if (category === 'ALL') return true;
+  if (category === 'SALES') {
+    return action === 'SALE_CREATED' || action === 'SALE_RETURNED' || action === 'SALE_VOIDED';
+  }
+  if (category === 'INVENTORY') {
+    return (
+      action === 'PRODUCT_UPSERTED' ||
+      action === 'PRODUCT_DELETED' ||
+      action === 'PRICE_CHANGED' ||
+      action === 'STOCK_ADJUSTED' ||
+      action === 'PURCHASE_RECEIVED' ||
+      action === 'PURCHASE_RETURNED' ||
+      action === 'SUPPLIER_UPSERTED' ||
+      action === 'SUPPLIER_PAYMENT'
+    );
+  }
+  return (
+    action.startsWith('USER_') ||
+    action === 'ROLES_MIGRATED' ||
+    action === 'OPERATION_REJECTED' ||
+    action === 'BACKUP_RESTORED'
+  );
+}
+
+function formatDiffSummary(entry: AuditLogEntry): string | null {
+  if (!entry.before && !entry.after) return null;
+  if (entry.action === 'PRICE_CHANGED') {
+    const b = entry.before?.defaultBoxSalePrice;
+    const a = entry.after?.defaultBoxSalePrice;
+    if (b !== undefined && a !== undefined) return `${b} → ${a} ج.م`;
+  }
+  if (entry.action === 'STOCK_ADJUSTED') {
+    const b = entry.before?.quantityBaseUnits;
+    const a = entry.after?.quantityBaseUnits;
+    if (b !== undefined && a !== undefined) return `${b} → ${a}`;
+  }
+  if (entry.action === 'USER_ROLE_CHANGED') {
+    const b = entry.before?.role;
+    const a = entry.after?.role;
+    if (b !== undefined && a !== undefined) return `${String(b)} → ${String(a)}`;
+  }
+  if (entry.action === 'USER_SUSPENDED' || entry.action === 'USER_REACTIVATED' || entry.action === 'USER_REMOVED') {
+    const b = entry.before?.status;
+    const a = entry.after?.status;
+    if (b !== undefined && a !== undefined) return `${String(b)} → ${String(a)}`;
+  }
+  if (entry.action === 'USER_PERMISSIONS_CHANGED') {
+    const a = entry.after?.permissionOverrides as { granted?: string[]; revoked?: string[] } | undefined;
+    if (a) {
+      return `+${a.granted?.length ?? 0} / -${a.revoked?.length ?? 0}`;
+    }
+  }
+  return null;
 }
 
 export const SettingsAuditPage: React.FC = () => {
@@ -44,55 +113,201 @@ export const SettingsAuditPage: React.FC = () => {
     activePharmacy,
     activeUser,
     pharmacyUsers,
+    isOnline,
     logoutPharmacy,
     canInstallPwa,
     installPwa,
+    locale,
     showToast,
   } = useApp();
 
-  const [showAddStaff, setShowAddStaff] = useState(false);
-  const [staffName, setStaffName] = useState('');
-  const [staffRole, setStaffRole] = useState<UserRole>('PHARMACIST');
-  const [staffPin, setStaffPin] = useState('');
+  const [selectedMemberFilter, setSelectedMemberFilter] = useState<string>('');
+  const [auditCategory, setAuditCategory] = useState<AuditCategory>('ALL');
+  const [auditFromDateTime, setAuditFromDateTime] = useState<string>('');
+  const [auditToDateTime, setAuditToDateTime] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const accountabilitySectionRef = useRef<HTMLDivElement | null>(null);
 
-  const auditLogs =
+  // Server-backed pagination state for Audit Logs
+  const [serverLogs, setServerLogs] = useState<AuditLogEntry[]>([]);
+  const [serverTotal, setServerTotal] = useState<number>(0);
+  const [serverHasMore, setServerHasMore] = useState<boolean>(false);
+  const [usingServerLogs, setUsingServerLogs] = useState<boolean>(false);
+  const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
+  const [loadingMoreLogs, setLoadingMoreLogs] = useState<boolean>(false);
+  const [offlineVisibleCount, setOfflineVisibleCount] = useState<number>(AUDIT_PAGE_SIZE);
+
+  const canViewAudit = activeUser ? hasPermission(activeUser, 'AUDIT_VIEW_ALL') : false;
+  const canExportBackup = activeUser ? hasPermission(activeUser, 'BACKUP_EXPORT') : false;
+  const canRestoreBackup = activeUser
+    ? activeUser.role === 'OWNER' && hasPermission(activeUser, 'BACKUP_RESTORE')
+    : false;
+
+  const localAuditLogs =
     useLiveQuery(async () => {
-      if (!activePharmacy) return [];
+      if (!activePharmacy || !canViewAudit) return [];
       const list = await localDb.auditLogs.where('pharmacyId').equals(activePharmacy.id).toArray();
-      return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
-    }, [activePharmacy?.id]) ?? [];
+      return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }, [activePharmacy?.id, canViewAudit]) ?? [];
 
-  const canManageUsers = activeUser ? hasPermission(activeUser.role, 'MANAGE_USERS') : false;
+  const localAuditCount = localAuditLogs.length;
 
-  const handleAddStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activePharmacy || !activeUser) return;
-    try {
-      await OfflinePharmacyService.upsertStaffUser({
-        pharmacyId: activePharmacy.id,
-        actor: activeUser,
-        staff: {
-          name: staffName,
-          username: staffName.toLowerCase().replace(/\s+/g, '_'),
-          role: staffRole,
-          pinCode: staffPin,
-          active: true,
-        },
-      });
-      setShowAddStaff(false);
-      setStaffName('');
-      setStaffPin('');
-      showToast('تمت إضافة المستخدم وتفعيل صلاحياته بنجاح', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر إضافة المستخدم', 'error');
+  const auditFromIso = useMemo(() => {
+    if (!auditFromDateTime) return undefined;
+    const d = new Date(auditFromDateTime);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  }, [auditFromDateTime]);
+
+  const auditToIso = useMemo(() => {
+    if (!auditToDateTime) return undefined;
+    const d = new Date(auditToDateTime);
+    if (Number.isNaN(d.getTime())) return undefined;
+    d.setSeconds(59, 999);
+    return d.toISOString();
+  }, [auditToDateTime]);
+
+  // Reset offline visible slice whenever filters change
+  useEffect(() => {
+    setOfflineVisibleCount(AUDIT_PAGE_SIZE);
+  }, [activePharmacy?.id, selectedMemberFilter, auditCategory, auditFromIso, auditToIso]);
+
+  // Fetch initial page (40 rows) directly from PostgreSQL when online
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadFirstPage = async () => {
+      if (!activePharmacy || !canViewAudit || !isOnline || !ApiClient.hasToken()) {
+        setUsingServerLogs(false);
+        setLoadingLogs(false);
+        return;
+      }
+
+      setLoadingLogs(true);
+      try {
+        const res = await ApiClient.fetchAuditLogs({
+          userId: selectedMemberFilter || undefined,
+          category: auditCategory,
+          from: auditFromIso,
+          to: auditToIso,
+          limit: AUDIT_PAGE_SIZE,
+          offset: 0,
+        });
+        if (cancelled) return;
+        setServerLogs(res.logs);
+        setServerTotal(res.total);
+        setServerHasMore(res.hasMore);
+        setUsingServerLogs(true);
+      } catch {
+        if (cancelled) return;
+        setUsingServerLogs(false);
+      } finally {
+        if (!cancelled) setLoadingLogs(false);
+      }
+    };
+
+    void loadFirstPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activePharmacy?.id,
+    canViewAudit,
+    isOnline,
+    selectedMemberFilter,
+    auditCategory,
+    auditFromIso,
+    auditToIso,
+    localAuditCount,
+  ]);
+
+  const handleLoadMoreLogs = useCallback(async () => {
+    if (loadingMoreLogs) return;
+
+    if (usingServerLogs && isOnline && ApiClient.hasToken()) {
+      setLoadingMoreLogs(true);
+      try {
+        const res = await ApiClient.fetchAuditLogs({
+          userId: selectedMemberFilter || undefined,
+          category: auditCategory,
+          from: auditFromIso,
+          to: auditToIso,
+          limit: AUDIT_PAGE_SIZE,
+          offset: serverLogs.length,
+        });
+        setServerLogs((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const merged = [...prev];
+          for (const item of res.logs) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        setServerTotal(res.total);
+        setServerHasMore(res.hasMore);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : t(locale, 'تعذر تحميل المزيد من السجلات', 'Failed to load more logs'),
+          'error'
+        );
+      } finally {
+        setLoadingMoreLogs(false);
+      }
+      return;
     }
+
+    setOfflineVisibleCount((prev) => prev + AUDIT_PAGE_SIZE);
+  }, [
+    loadingMoreLogs,
+    usingServerLogs,
+    isOnline,
+    selectedMemberFilter,
+    auditCategory,
+    auditFromIso,
+    auditToIso,
+    serverLogs.length,
+    locale,
+    showToast,
+  ]);
+
+  const filteredLocalLogs = useMemo(() => {
+    const fromMs = auditFromIso ? new Date(auditFromIso).getTime() : null;
+    const toMs = auditToIso ? new Date(auditToIso).getTime() : null;
+    return localAuditLogs.filter((entry) => {
+      if (selectedMemberFilter && entry.userId !== selectedMemberFilter) return false;
+      if (!matchesCategory(entry.action, auditCategory)) return false;
+      if (fromMs !== null || toMs !== null) {
+        const ts = new Date(entry.createdAt).getTime();
+        if (fromMs !== null && ts < fromMs) return false;
+        if (toMs !== null && ts > toMs) return false;
+      }
+      return true;
+    });
+  }, [localAuditLogs, selectedMemberFilter, auditCategory, auditFromIso, auditToIso]);
+
+  const displayedAuditLogs = usingServerLogs
+    ? serverLogs
+    : filteredLocalLogs.slice(0, offlineVisibleCount);
+  const totalAuditLogs = usingServerLogs ? serverTotal : filteredLocalLogs.length;
+  const hasMoreAuditLogs = usingServerLogs
+    ? serverHasMore
+    : offlineVisibleCount < filteredLocalLogs.length;
+  const remainingAuditCount = Math.max(0, totalAuditLogs - displayedAuditLogs.length);
+  const nextBatchCount = Math.min(AUDIT_PAGE_SIZE, remainingAuditCount);
+
+  const handleViewMemberActivity = (memberId: string) => {
+    setSelectedMemberFilter(memberId);
+    accountabilitySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleExportBackup = async () => {
-    if (!activePharmacy) return;
+    if (!activePharmacy || !activeUser) return;
     try {
-      const backup = await OfflinePharmacyService.exportLocalBackup(activePharmacy.id);
+      const backup = await OfflinePharmacyService.exportLocalBackup(activePharmacy.id, activeUser);
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -100,22 +315,34 @@ export const SettingsAuditPage: React.FC = () => {
       a.download = `pharma-backup-${activePharmacy.id}-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('تم تصدير النسخة الاحتياطية بنجاح على جهازك', 'success');
+      showToast(
+        t(locale, 'تم تصدير النسخة الاحتياطية بنجاح على جهازك', 'Backup exported successfully.'),
+        'success'
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر التصدير', 'error');
+      showToast(
+        err instanceof Error ? err.message : t(locale, 'تعذر التصدير', 'Export failed'),
+        'error'
+      );
     }
   };
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !activePharmacy) return;
+    if (!file || !activePharmacy || !activeUser) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as CloudSnapshot;
-      await OfflinePharmacyService.importLocalBackup(activePharmacy.id, parsed);
-      showToast('تمت استعادة النسخة الاحتياطية ومزامنتها بنجاح!', 'success');
-    } catch {
-      showToast('ملف النسخة الاحتياطية غير صالح.', 'error');
+      await OfflinePharmacyService.importLocalBackup(activePharmacy.id, parsed, activeUser);
+      showToast(
+        t(locale, 'تمت استعادة النسخة الاحتياطية ومزامنتها بنجاح!', 'Backup restored and synced!'),
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t(locale, 'ملف النسخة الاحتياطية غير صالح.', 'Invalid backup file.'),
+        'error'
+      );
     } finally {
       e.target.value = '';
     }
@@ -123,19 +350,257 @@ export const SettingsAuditPage: React.FC = () => {
 
   return (
     <div className="p-3 sm:p-5 max-w-5xl mx-auto space-y-5">
-      {/* PWA Install + Manual Backup & Restore Card */}
+      {/* Personal Account & Credentials Card (Available to every active member) */}
+      <MySecurityCard />
+
+      {/* Team, Roles & Permissions Management (Owner / authorized Admin) */}
+      <TeamManagementSection onViewMemberActivity={handleViewMemberActivity} />
+
+      {/* Employee Sales & Payment Method Accountability */}
+      <div ref={accountabilitySectionRef}>
+        <EmployeeAccountabilitySection
+          selectedMemberId={selectedMemberFilter}
+          onSelectMemberId={setSelectedMemberFilter}
+        />
+      </div>
+
+      {/* Immutable Audit Log (AUDIT_VIEW_ALL permission required) */}
+      {canViewAudit && (
+        <div className="ps-card p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap pb-2.5 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-ps-border text-ps-navy flex items-center justify-center shrink-0">
+                <ScrollText className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-extrabold text-base text-ps-navy">
+                    {t(locale, 'سجل المراجعة والنشاط غير القابل للتعديل', 'Immutable Activity & Audit Log')}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-lg bg-ps-recessed border border-ps-border text-[11px] font-extrabold text-slate-600 ps-num">
+                    {t(
+                      locale,
+                      `عرض ${displayedAuditLogs.length} من أصل ${totalAuditLogs}`,
+                      `Showing ${displayedAuditLogs.length} of ${totalAuditLogs}`
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] text-ps-muted font-semibold mt-0.5">
+                  {t(
+                    locale,
+                    'توثيق كامل للمبيعات والأسعار والجرد وتغييرات الصلاحيات مع القيم قبل وبعد التعديل',
+                    'Read-only record of sales, prices, stock, and role/permission changes with before/after values'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedMemberFilter}
+                onChange={(e) => setSelectedMemberFilter(e.target.value)}
+                className="ps-select text-xs min-h-[36px] py-1"
+              >
+                <option value="">{t(locale, 'كل المستخدمين', 'All actors')}</option>
+                <option value="system">{t(locale, 'عمليات النظام (System)', 'System')}</option>
+                {pharmacyUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-xl text-[10px] font-extrabold">
+                {(
+                  [
+                    { id: 'ALL', ar: 'الكل', en: 'All' },
+                    { id: 'SALES', ar: 'مبيعات', en: 'Sales' },
+                    { id: 'INVENTORY', ar: 'مخزون', en: 'Stock' },
+                    { id: 'TEAM', ar: 'فريق', en: 'Team' },
+                  ] as { id: AuditCategory; ar: string; en: string }[]
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setAuditCategory(cat.id)}
+                    className={`px-2 py-1 rounded-lg transition-colors ${
+                      auditCategory === cat.id ? 'bg-ps-dark text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    {locale === 'en' ? cat.en : cat.ar}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end bg-ps-recessed border border-ps-border rounded-xl p-2.5">
+            <div>
+              <label className="block text-[10px] font-extrabold text-slate-600 mb-1">
+                {t(locale, 'من (تاريخ وساعة)', 'From (Date & Time)')}
+              </label>
+              <input
+                type="datetime-local"
+                dir="ltr"
+                value={auditFromDateTime}
+                onChange={(e) => setAuditFromDateTime(e.target.value)}
+                className="ps-input text-xs min-h-[36px] py-1.5 ps-num bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-extrabold text-slate-600 mb-1">
+                {t(locale, 'إلى (تاريخ وساعة)', 'To (Date & Time)')}
+              </label>
+              <input
+                type="datetime-local"
+                dir="ltr"
+                value={auditToDateTime}
+                onChange={(e) => setAuditToDateTime(e.target.value)}
+                className="ps-input text-xs min-h-[36px] py-1.5 ps-num bg-white"
+              />
+            </div>
+            {(auditFromDateTime || auditToDateTime) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditFromDateTime('');
+                  setAuditToDateTime('');
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-ps-border text-xs font-extrabold text-slate-700"
+              >
+                {t(locale, 'مسح التاريخ', 'Clear')}
+              </button>
+            )}
+          </div>
+
+          {!usingServerLogs && (
+            <div className="px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] font-semibold text-amber-950">
+              {t(
+                locale,
+                'عرض النسخة المحفوظة محلياً حالياً — السجلات الأقدم تُحمَّل مباشرة من قاعدة البيانات عند الاتصال بالإنترنت.',
+                'Showing locally cached entries — older records load directly from the database when online.'
+              )}
+            </div>
+          )}
+
+          <div className="divide-y divide-slate-100 max-h-[32rem] overflow-y-auto">
+            {loadingLogs && displayedAuditLogs.length === 0 ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs font-bold text-ps-muted">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{t(locale, 'جاري تحميل السجلات...', 'Loading logs...')}</span>
+              </div>
+            ) : displayedAuditLogs.length === 0 ? (
+              <p className="py-8 text-center text-xs font-bold text-ps-muted">
+                {t(locale, 'لا توجد عمليات مطابقة للفلتر الحالي.', 'No audit entries match the selected filter.')}
+              </p>
+            ) : (
+              displayedAuditLogs.map((log) => {
+                const diff = formatDiffSummary(log);
+                return (
+                  <div
+                    key={log.id}
+                    className="py-3 first:pt-1 last:pb-1 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${getAuditDotColor(log)}`}
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-bold text-ps-navy leading-snug">{log.summary}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ps-muted font-semibold">
+                          <span>
+                            {t(locale, 'بواسطة', 'By')}:{' '}
+                            <span className="text-slate-700 font-bold">{log.userName}</span>
+                          </span>
+                          {log.actorType === 'SYSTEM' && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[9px] font-extrabold inline-flex items-center gap-0.5">
+                              <Bot className="w-2.5 h-2.5" />
+                              SYSTEM
+                            </span>
+                          )}
+                          {log.result === 'DENIED' && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-200 text-red-900 text-[9px] font-extrabold inline-flex items-center gap-0.5">
+                              <ShieldAlert className="w-2.5 h-2.5" />
+                              {t(locale, 'مرفوض', 'DENIED')}
+                            </span>
+                          )}
+                          {diff && (
+                            <span
+                              dir="ltr"
+                              className="ps-code px-1.5 py-0.5 rounded bg-brand-50 border border-brand-100 text-brand-900 text-[10px] font-bold"
+                            >
+                              {diff}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span className="text-[11px] text-slate-500 font-semibold whitespace-nowrap ps-num shrink-0">
+                      {new Date(log.createdAt).toLocaleString(
+                        locale === 'en' ? 'en-US' : 'ar-EG',
+                        {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }
+                      )}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {hasMoreAuditLogs && (
+            <div className="pt-2 border-t border-slate-100 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreLogs}
+                onClick={() => void handleLoadMoreLogs()}
+                className="ps-btn-secondary w-full sm:w-auto px-5 py-2.5 text-xs font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-60 ps-num"
+              >
+                {loadingMoreLogs ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{t(locale, 'جاري تحميل المزيد...', 'Loading more...')}</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span>
+                      {t(
+                        locale,
+                        `تحميل المزيد (${nextBatchCount} عملية إضافية)`,
+                        `Load More (${nextBatchCount} more)`
+                      )}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PWA Install, Manual Backup & Logout Card */}
       <div className="ps-card p-4 sm:p-5 space-y-4">
         <div className="flex items-start sm:items-center justify-between flex-wrap gap-3">
           <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+            <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
               <FileJson className="w-4 h-4" />
             </div>
             <div className="space-y-0.5">
               <h2 className="font-extrabold text-base text-ps-navy">
-                النسخ الاحتياطي وتثبيت التطبيق على الهاتف
+                {t(locale, 'النسخ الاحتياطي وتثبيت التطبيق وتسجيل الخروج', 'Backup, App Install & Sign Out')}
               </h2>
               <p className="text-xs text-ps-muted font-medium leading-relaxed">
-                يتم النسخ السحابي تلقائياً عند توفر الإنترنت، ويمكنك أيضاً حفظ نسخة يدوية لنقلها لأي جهاز جديد بضغطة زر.
+                {t(
+                  locale,
+                  'يتم النسخ السحابي تلقائياً عند توفر الإنترنت، ويمكن للمخولين تصدير نسخة يدوية. استعادة النسخ متاحة لمالك الصيدلية فقط.',
+                  'Cloud sync runs automatically when online. Backup restore is restricted to the pharmacy Owner.'
+                )}
               </p>
             </div>
           </div>
@@ -147,22 +612,24 @@ export const SettingsAuditPage: React.FC = () => {
               className="ps-btn-primary text-xs w-full sm:w-auto"
             >
               <Download className="w-4 h-4 shrink-0" />
-              <span>تثبيت التطبيق على الشاشة الرئيسية</span>
+              <span>{t(locale, 'تثبيت التطبيق على الشاشة الرئيسية', 'Install App')}</span>
             </button>
           )}
         </div>
 
         <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => void handleExportBackup()}
-            className="ps-btn-navy text-xs"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span>تحميل نسخة احتياطية يدوية (JSON)</span>
-          </button>
+          {canExportBackup && (
+            <button
+              type="button"
+              onClick={() => void handleExportBackup()}
+              className="ps-btn-navy text-xs"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>{t(locale, 'تحميل نسخة احتياطية يدوية (JSON)', 'Export Backup (JSON)')}</span>
+            </button>
+          )}
 
-          {activeUser && hasPermission(activeUser.role, 'BACKUP_RESTORE') && (
+          {canRestoreBackup && (
             <>
               <input
                 ref={fileInputRef}
@@ -177,7 +644,7 @@ export const SettingsAuditPage: React.FC = () => {
                 className="ps-btn-secondary text-xs"
               >
                 <Upload className="w-4 h-4 shrink-0" />
-                <span>استعادة نسخة احتياطية</span>
+                <span>{t(locale, 'استعادة نسخة احتياطية', 'Restore Backup')}</span>
               </button>
             </>
           )}
@@ -185,223 +652,15 @@ export const SettingsAuditPage: React.FC = () => {
           <button
             type="button"
             onClick={() => void logoutPharmacy()}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 sm:mr-auto transition-colors"
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              locale === 'en' ? 'sm:ml-auto' : 'sm:mr-auto'
+            }`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span>تسجيل خروج / تبديل حساب الصيدلية</span>
+            <span>{t(locale, 'تسجيل خروج / تبديل حساب الصيدلية', 'Sign Out')}</span>
           </button>
         </div>
       </div>
-
-      {/* Users & Granular Shift Permissions */}
-      <div className="ps-card p-4 sm:p-5 space-y-4">
-        <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-              <Shield className="w-4 h-4" />
-            </div>
-            <div className="space-y-0.5">
-              <h3 className="font-extrabold text-base text-ps-navy">
-                المستخدمون وصلاحيات الورديات
-              </h3>
-              <p className="text-xs text-ps-muted font-medium leading-relaxed">
-                المالك فقط يرى صافي الأرباح ويملك إلغاء الفواتير، بينما المساعد يبيع ويسجل المرتجعات بأمان.
-              </p>
-            </div>
-          </div>
-
-          {canManageUsers && (
-            <button
-              type="button"
-              onClick={() => setShowAddStaff(true)}
-              className="ps-btn-primary text-xs px-3.5"
-            >
-              <UserPlus className="w-4 h-4 shrink-0" />
-              <span>إضافة موظف</span>
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {pharmacyUsers.map((u) => {
-            const isActive = activeUser?.id === u.id;
-            return (
-              <div
-                key={u.id}
-                className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2 ${
-                  isActive
-                    ? 'border-brand-600 bg-brand-50/70'
-                    : 'border-ps-border bg-ps-recessed'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-extrabold text-sm text-ps-navy truncate">{u.name}</div>
-                    <div className="text-xs text-brand-800 font-bold mt-0.5">
-                      {getRoleLabelArabic(u.role)}
-                    </div>
-                  </div>
-                  {isActive && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-brand-600 text-white text-[10px] font-extrabold shrink-0">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>نشط</span>
-                    </span>
-                  )}
-                </div>
-
-                {canManageUsers && (
-                  <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[11px] text-slate-600 font-semibold">
-                    <span>رمز الدخول السريع:</span>
-                    <span className="ps-code px-2 py-0.5 rounded bg-white border border-ps-border text-ps-navy font-bold">
-                      PIN: {u.pinCode}
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Immutable Audit Log */}
-      <div className="ps-card p-4 sm:p-5 space-y-3.5">
-        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-slate-100 border border-ps-border text-ps-navy flex items-center justify-center shrink-0">
-              <ScrollText className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-base text-ps-navy">
-                سجل المراجعة والعمليات الدقيق
-              </h3>
-              <p className="text-[11px] text-ps-muted font-semibold">
-                توثيق زمني غير قابل للتعديل لكل حركة بيع أو شراء أو جرد
-              </p>
-            </div>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-ps-recessed border border-ps-border text-xs font-extrabold text-slate-600 ps-num shrink-0">
-            آخر {auditLogs.length} عملية
-          </span>
-        </div>
-
-        <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
-          {auditLogs.length === 0 ? (
-            <p className="py-8 text-center text-xs font-bold text-ps-muted">
-              لا توجد عمليات مسجلة في السجل بعد.
-            </p>
-          ) : (
-            auditLogs.map((log) => (
-              <div
-                key={log.id}
-                className="py-3 first:pt-1 last:pb-1 flex items-start justify-between gap-3 text-xs"
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${getAuditDotColor(log.action)}`}
-                  />
-                  <div className="min-w-0">
-                    <div className="font-bold text-ps-navy leading-snug">{log.summary}</div>
-                    <div className="text-[11px] text-ps-muted font-semibold mt-0.5">
-                      بواسطة: <span className="text-slate-700">{log.userName}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <span className="text-[11px] text-slate-500 font-semibold whitespace-nowrap ps-num shrink-0">
-                  {new Date(log.createdAt).toLocaleString('ar-EG', {
-                    month: 'short',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Add Staff Modal */}
-      {showAddStaff && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-staff-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={handleAddStaff}
-            className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3 id="add-staff-title" className="font-extrabold text-base text-ps-navy">
-                إضافة صيدلي أو مساعد
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddStaff(false)}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                اسم الموظف
-              </label>
-              <input
-                type="text"
-                required
-                value={staffName}
-                onChange={(e) => setStaffName(e.target.value)}
-                placeholder="مثال: د. محمود سمير"
-                className="ps-input font-bold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                الدور والصلاحيات
-              </label>
-              <select
-                value={staffRole}
-                onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                className="ps-select text-xs"
-              >
-                <option value="PHARMACIST">
-                  صيدلي وردية (بيع + مشتريات + جرد بدون كشف الأرباح)
-                </option>
-                <option value="ASSISTANT">مساعد صيدلي / كاشير (بيع ومرتجع فقط)</option>
-                <option value="OWNER">شريك / مالك كامل الصلاحيات</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                رمز الدخول السريع (PIN من 4 إلى 6 أرقام)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                dir="ltr"
-                required
-                minLength={4}
-                maxLength={6}
-                value={staffPin}
-                onChange={(e) => setStaffPin(e.target.value)}
-                placeholder="4444"
-                className="ps-input ps-code font-extrabold text-center tracking-widest"
-              />
-            </div>
-
-            <button type="submit" className="ps-btn-primary w-full py-3 font-extrabold">
-              حفظ المستخدم
-            </button>
-          </form>
-        </div>
-      )}
     </div>
   );
 };
