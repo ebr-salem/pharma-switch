@@ -1,7 +1,41 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { extractEgyptianNational10, validateEgyptianMobile } from '@pharma/shared-domain';
 import type { Locale } from '../i18n/teamTranslations';
+
+const IN_PROGRESS_PREFIXES = new Set([
+  '+',
+  '+2',
+  '+20',
+  '+200',
+  '0',
+  '00',
+  '002',
+  '0020',
+  '00200',
+  '02',
+  '020',
+  '0200',
+]);
+
+function sanitizePhoneDraft(raw: string): string {
+  const ascii = (raw ?? '')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+  const hasPlus = ascii.startsWith('+');
+  const digits = ascii.replace(/\D/g, '');
+  return hasPlus ? `+${digits}` : digits;
+}
+
+function getRecognizedPrefix(cleanedRaw: string): string {
+  for (const prefix of ['+200', '+20', '00200', '0020', '0200', '020', '0']) {
+    if (cleanedRaw.startsWith(prefix)) {
+      return prefix;
+    }
+  }
+  return '';
+}
 
 interface EgyptianPhoneInputProps {
   id?: string;
@@ -28,27 +62,59 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
   emitFormat = 'local',
 }) => {
   const [touched, setTouched] = useState(false);
+  const [draft, setDraft] = useState(() => extractEgyptianNational10(value));
+  const lastEmittedRef = useRef<string>(value);
 
-  const national10 = extractEgyptianNational10(value);
+  useEffect(() => {
+    if (value !== lastEmittedRef.current) {
+      lastEmittedRef.current = value;
+      setDraft(extractEgyptianNational10(value));
+    }
+  }, [value]);
+
+  const isTypingPrefix = draft.length > 0 && IN_PROGRESS_PREFIXES.has(draft);
+  const national10 = isTypingPrefix ? '' : extractEgyptianNational10(draft);
   const validation = validateEgyptianMobile(national10);
 
   const showError =
-    national10.length > 0 &&
-    (validation.isPrefixInvalid || (national10.length === 10 && !validation.valid) || (touched && !validation.valid));
+    (national10.length > 0 &&
+      (validation.isPrefixInvalid ||
+        (national10.length === 10 && !validation.valid) ||
+        (touched && !validation.valid))) ||
+    (touched && draft.length > 0 && !validation.valid);
 
-  const showRequiredError = required && touched && national10.length === 0;
+  const showRequiredError = required && touched && national10.length === 0 && draft.length === 0;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    const nextNational = extractEgyptianNational10(raw);
-    if (!nextNational) {
+    const cleaned = sanitizePhoneDraft(e.target.value);
+    if (!cleaned) {
+      setDraft('');
+      lastEmittedRef.current = '';
       onChange('');
       return;
     }
-    if (emitFormat === 'e164') {
-      onChange(`+20${nextNational}`);
-    } else {
-      onChange(`0${nextNational}`);
+    if (IN_PROGRESS_PREFIXES.has(cleaned)) {
+      setDraft(cleaned);
+      lastEmittedRef.current = '';
+      onChange('');
+      return;
+    }
+    const nextNational = extractEgyptianNational10(cleaned);
+    const prefix = getRecognizedPrefix(cleaned);
+    setDraft(prefix ? `${prefix}${nextNational}` : nextNational);
+    const emitted = !nextNational
+      ? ''
+      : emitFormat === 'e164'
+        ? `+20${nextNational}`
+        : `0${nextNational}`;
+    lastEmittedRef.current = emitted;
+    onChange(emitted);
+  };
+
+  const handleBlur = () => {
+    setTouched(true);
+    if (validation.valid) {
+      setDraft(national10);
     }
   };
 
@@ -75,11 +141,11 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
           inputMode="numeric"
           dir="ltr"
           required={required}
-          maxLength={14} // Allows pasting +2010... or 010...; normalized & capped strictly to 10 digits in handler
-          pattern="0?1[0125][0-9]{8}"
-          value={national10}
+          maxLength={20} // Allows typing/pasting 10..., 010..., 02010..., 002010..., or +20 10...; normalized & capped strictly to 10 digits
+          pattern="(\+?20|00?20)?0?1[0125][0-9]{8}"
+          value={draft}
           onChange={handleChange}
-          onBlur={() => setTouched(true)}
+          onBlur={handleBlur}
           placeholder={placeholder}
           className={`flex-1 min-w-0 px-2.5 py-2 min-h-[42px] text-sm font-bold text-ps-navy bg-transparent focus:outline-none ps-num tracking-wide ${inputClassName}`}
         />

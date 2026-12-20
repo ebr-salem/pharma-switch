@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Ban,
   CheckCircle2,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
-  MessageCircle,
+  Loader2,
   Phone,
   RefreshCw,
   Shield,
@@ -27,6 +29,7 @@ import {
   getRoleLabelEnglish,
   resolvePrimaryOwnerId,
   validateEgyptianMobile,
+  validatePinFormat,
   type AppUser,
   type PermissionOverrides,
   type UserStatus,
@@ -36,9 +39,28 @@ import { OfflinePharmacyService } from '../../../application/OfflinePharmacyServ
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/teamTranslations';
 import { EgyptianPhoneInput } from '../EgyptianPhoneInput';
+import { WhatsAppIcon } from '../WhatsAppIcon';
+import { IconActionButton, RowOverflowMenu, type OverflowMenuItem } from '../ActionControls';
 import { PermissionCustomizationModal } from './PermissionCustomizationModal';
+import { focusAndHighlightElement } from '../../utils/sectionJump';
+
+function generateStrongLocalPin(): string {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const arr = new Uint32Array(1);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(arr);
+    } else {
+      arr[0] = Math.floor(Math.random() * 10000);
+    }
+    const candidate = String(1000 + (arr[0] % 9000));
+    if (validatePinFormat(candidate).valid) return candidate;
+  }
+  return '7391';
+}
 
 function formatWhatsAppPhone(raw: string): string {
+  const eg = validateEgyptianMobile(raw);
+  if (eg.valid) return eg.whatsapp;
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
   if (/^01\d{9}$/.test(digits)) return `2${digits}`;
@@ -55,36 +77,46 @@ function buildInviteMessage(params: {
   pharmacyName: string;
   pharmacyPhone: string;
   memberName: string;
+  memberPhone?: string;
   roleLabel: string;
   username: string;
   code: string;
   inviteUrl: string;
 }): string {
+  const loginIdentifierEn = params.memberPhone
+    ? `- Your mobile number (for login): ${params.memberPhone}`
+    : `- Username (for login): ${params.username}`;
+  const loginIdentifierAr = params.memberPhone
+    ? `- رقم موبايلك (للدخول): ${params.memberPhone}`
+    : `- اسم المستخدم (للدخول): ${params.username}`;
+
   if (params.locale === 'en') {
     return [
       `Hello ${params.memberName},`,
       `You have been invited to join "${params.pharmacyName}" as ${params.roleLabel}.`,
       ``,
-      `Direct activation link (auto-fills your pharmacy number and invite code):`,
+      `Direct activation link (auto-fills your pharmacy number and invite code so you can confirm or change your PIN):`,
       params.inviteUrl,
       ``,
       `Or activate manually:`,
       `- Pharmacy phone: ${params.pharmacyPhone}`,
       `- Invite code: ${params.code}`,
-      `- Username (for later logins): ${params.username}`,
+      loginIdentifierEn,
+      `After activation, sign in using your pharmacy phone, your mobile number, and your PIN.`,
     ].join('\n');
   }
   return [
     `أهلاً ${params.memberName}،`,
     `تمت دعوتك للانضمام إلى "${params.pharmacyName}" بدور (${params.roleLabel}).`,
     ``,
-    `اضغط على رابط التفعيل المباشر (هيملأ رقم الصيدلية ورمز الدعوة تلقائياً):`,
+    `اضغط على رابط التفعيل المباشر (هيملأ رقم الصيدلية ورمز الدعوة تلقائياً لتأكيد أو تغيير رمز الـ PIN):`,
     params.inviteUrl,
     ``,
     `أو بيانات التفعيل اليدوي:`,
     `- رقم الصيدلية: ${params.pharmacyPhone}`,
     `- رمز الدعوة: ${params.code}`,
-    `- اسم المستخدم (للدخول بعد التفعيل): ${params.username}`,
+    loginIdentifierAr,
+    `بعد التفعيل، ادخل برقم الصيدلية ورقم موبايلك ورمز الـ PIN.`,
   ].join('\n');
 }
 
@@ -103,21 +135,39 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   // Add Member modal
   const [addRole, setAddRole] = useState<'ADMIN' | 'STAFF' | null>(null);
   const [newName, setNewName] = useState('');
-  const [newUsername, setNewUsername] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newPin, setNewPin] = useState('');
-  const [generateInvite, setGenerateInvite] = useState(true);
+  const [showNewPin, setShowNewPin] = useState(true);
+  const [generateInvite, setGenerateInvite] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // One-time invite code display banner
   const [issuedInvite, setIssuedInvite] = useState<{
     memberName: string;
+    memberPhone?: string;
     username: string;
     role: 'ADMIN' | 'STAFF';
     code: string;
     expiresAt: string | null;
   } | null>(null);
   const [inviteWhatsAppPhone, setInviteWhatsAppPhone] = useState('');
+  const [sendingInviteForId, setSendingInviteForId] = useState<string | null>(null);
+  const inviteBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!issuedInvite?.code) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        focusAndHighlightElement(inviteBannerRef.current);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [issuedInvite?.code]);
 
   // Edit member modal
   const [editingMember, setEditingMember] = useState<TeamMemberSummary | null>(null);
@@ -125,6 +175,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   const [editUsername, setEditUsername] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editTempPin, setEditTempPin] = useState('');
+  const [showEditTempPin, setShowEditTempPin] = useState(true);
   const [editRegenInvite, setEditRegenInvite] = useState(false);
 
   // Permission editor modal
@@ -218,43 +269,60 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
       );
       return;
     }
-    if (newPhone.trim().length > 0) {
-      const check = validateEgyptianMobile(newPhone);
-      if (!check.valid) {
-        showToast((locale === 'en' ? check.errorEn : check.errorAr) ?? 'Invalid phone', 'error');
-        return;
-      }
+    const phoneCheck = validateEgyptianMobile(newPhone);
+    if (!phoneCheck.valid) {
+      showToast(
+        (locale === 'en' ? phoneCheck.errorEn : phoneCheck.errorAr) ??
+          t(locale, 'رقم موبايل الموظف غير صحيح.', 'Invalid member mobile number.'),
+        'error'
+      );
+      return;
+    }
+    const pinCheck = validatePinFormat(newPin);
+    if (!pinCheck.valid) {
+      showToast(
+        (locale === 'en' ? pinCheck.reasonEn : pinCheck.reasonAr) ??
+          t(locale, 'رمز الـ PIN غير صالح.', 'Invalid PIN.'),
+        'error'
+      );
+      return;
     }
     setSubmitting(true);
     try {
       const res = await ApiClient.createTeamMember({
         name: newName,
-        ...(newUsername.trim() ? { username: newUsername.trim() } : {}),
-        ...(newPhone.trim() ? { phone: validateEgyptianMobile(newPhone).e164 } : {}),
+        phone: phoneCheck.e164,
         role: addRole,
-        ...(newPin.trim() ? { initialPinCode: newPin.trim() } : {}),
+        initialPinCode: newPin.trim(),
         generateInvite,
       });
       if (res.inviteCode) {
         setIssuedInvite({
           memberName: res.member.name,
+          memberPhone: res.member.phone ?? phoneCheck.e164,
           username: res.member.username,
           role: addRole,
           code: res.inviteCode,
           expiresAt: res.inviteExpiresAt,
         });
-        setInviteWhatsAppPhone(res.member.phone ?? newPhone.trim());
+        setInviteWhatsAppPhone(res.member.phone ?? phoneCheck.e164);
       }
       setAddRole(null);
       setNewName('');
-      setNewUsername('');
       setNewPhone('');
       setNewPin('');
-      setGenerateInvite(true);
+      setShowNewPin(true);
+      setGenerateInvite(false);
       await loadMembers();
       void OfflinePharmacyService.synchronizePharmacy(activePharmacy.id, { forcePull: true });
       showToast(
-        t(locale, 'تم إنشاء حساب العضو بنجاح.', 'Member account created successfully.'),
+        generateInvite
+          ? t(locale, 'تم إنشاء حساب العضو وتجهيز رابط التفعيل.', 'Member created with activation link.')
+          : t(
+              locale,
+              'تم إنشاء حساب العضو بنجاح — يمكنه الدخول الآن برقم موبايله والـ PIN.',
+              'Member created — ready to sign in with their mobile number and PIN.'
+            ),
         'success'
       );
     } catch (err) {
@@ -289,6 +357,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
       if (res.inviteCode) {
         setIssuedInvite({
           memberName: res.member.name,
+          memberPhone: res.member.phone ?? editPhone.trim(),
           username: res.member.username,
           role: editingMember.role === 'ADMIN' ? 'ADMIN' : 'STAFF',
           code: res.inviteCode,
@@ -392,47 +461,128 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
     }
   };
 
+  const handleSendWhatsAppActivation = async (member: TeamMemberSummary) => {
+    if (!activePharmacy) return;
+    if (!isOnline) {
+      showToast(
+        t(locale, 'إرسال دعوة التفعيل يتطلب اتصالاً بالإنترنت.', 'Sending activation invites requires internet.'),
+        'info'
+      );
+      return;
+    }
+    if (sendingInviteForId) return;
+
+    const waWin = window.open('about:blank', '_blank');
+    setSendingInviteForId(member.id);
+    try {
+      const res = await ApiClient.updateTeamMember(member.id, { regenerateInvite: true });
+      if (!res.inviteCode) {
+        if (waWin && !waWin.closed) waWin.close();
+        throw new Error(
+          t(locale, 'تعذر إنشاء رابط التفعيل.', 'Failed to generate activation link.')
+        );
+      }
+
+      const role: 'ADMIN' | 'STAFF' = member.role === 'ADMIN' ? 'ADMIN' : 'STAFF';
+      const inviteUrl = buildInviteLink(activePharmacy.phone, res.inviteCode);
+      const roleLabel =
+        locale === 'en' ? getRoleLabelEnglish(role) : getRoleLabelArabic(role);
+      const targetPhone = res.member.phone ?? member.phone ?? '';
+      const inviteMessage = buildInviteMessage({
+        locale,
+        pharmacyName: activePharmacy.name,
+        pharmacyPhone: activePharmacy.phone,
+        memberName: res.member.name,
+        memberPhone: targetPhone || undefined,
+        roleLabel,
+        username: res.member.username,
+        code: res.inviteCode,
+        inviteUrl,
+      });
+      const waDigits = formatWhatsAppPhone(targetPhone);
+      const waHref = waDigits
+        ? `https://wa.me/${waDigits}?text=${encodeURIComponent(inviteMessage)}`
+        : `https://wa.me/?text=${encodeURIComponent(inviteMessage)}`;
+
+      setIssuedInvite({
+        memberName: res.member.name,
+        memberPhone: targetPhone || undefined,
+        username: res.member.username,
+        role,
+        code: res.inviteCode,
+        expiresAt: res.inviteExpiresAt,
+      });
+      setInviteWhatsAppPhone(targetPhone);
+
+      if (waWin && !waWin.closed) {
+        waWin.opener = null;
+        waWin.location.href = waHref;
+      } else {
+        window.setTimeout(() => {
+          focusAndHighlightElement(inviteBannerRef.current);
+        }, 50);
+      }
+
+      await loadMembers();
+      void OfflinePharmacyService.synchronizePharmacy(activePharmacy.id, { forcePull: true });
+      showToast(
+        waWin
+          ? t(
+              locale,
+              `تم تجهيز رابط التفعيل وفتح واتساب لـ "${res.member.name}"`,
+              `Activation link ready — opening WhatsApp for "${res.member.name}"`
+            )
+          : t(
+              locale,
+              'تم تجهيز رابط التفعيل — اضغط على «إرسال على واتساب» بالأعلى',
+              'Activation link ready — tap "Send via WhatsApp" above'
+            ),
+        'success'
+      );
+    } catch (err) {
+      if (waWin && !waWin.closed) waWin.close();
+      showToast(
+        err instanceof Error
+          ? err.message
+          : t(locale, 'تعذر تجهيز رابط التفعيل', 'Failed to prepare activation link'),
+        'error'
+      );
+    } finally {
+      setSendingInviteForId(null);
+    }
+  };
+
   return (
-    <div className="ps-card p-4 sm:p-5 space-y-4">
-      {/* Header */}
-      <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 text-brand-700 flex items-center justify-center shrink-0">
-            <Shield className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="font-extrabold text-base text-ps-navy">
+    <div className="ps-card overflow-hidden">
+      {/* Unified Deep Navy Medicine Carton Header */}
+      <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Shield className="w-4 h-4 text-brand-400 shrink-0" />
+          <div className="min-w-0">
+            <h3 className="font-extrabold text-sm text-white truncate">
               {t(locale, 'إدارة الفريق والأدوار والصلاحيات', 'Team, Roles & Permissions')}
             </h3>
-            <p className="text-xs text-ps-muted font-medium leading-relaxed">
-              {t(
-                locale,
-                'المالك يملك تحكماً كاملاً، والمدير (Admin) بصلاحيات واسعة قابلة للتخصيص، والموظف بصلاحيات العمل اليومي.',
-                'Owner has full control, Admin has customizable broad defaults, and Staff handles daily operations.'
-              )}
-            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <IconActionButton
+            variant="dark"
+            placement="bottom"
             disabled={!isOnline || loading}
             onClick={() => void loadMembers()}
-            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-ps-recessed hover:bg-slate-200 border border-ps-border text-ps-navy text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
-            title={t(locale, 'تحديث', 'Refresh')}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+            label={t(locale, 'تحديث قائمة الفريق', 'Refresh team roster')}
+            icon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
+          />
 
           {canAddStaff && (
             <button
               type="button"
               disabled={!isOnline}
               onClick={() => setAddRole('STAFF')}
-              className="ps-btn-primary text-xs px-3.5 disabled:opacity-50"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              <UserPlus className="w-4 h-4 shrink-0" />
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>{t(locale, 'إضافة موظف', 'Add Staff')}</span>
             </button>
           )}
@@ -442,14 +592,24 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
               type="button"
               disabled={!isOnline}
               onClick={() => setAddRole('ADMIN')}
-              className="ps-btn-navy text-xs px-3.5 disabled:opacity-50"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              <Shield className="w-4 h-4 shrink-0 text-brand-400" />
+              <Shield className="w-3.5 h-3.5 shrink-0 text-brand-400" />
               <span>{t(locale, 'إضافة مدير (Admin)', 'Add Admin')}</span>
             </button>
           )}
         </div>
       </div>
+      <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+
+      <div className="p-4 sm:p-5 space-y-4">
+        <p className="text-xs text-ps-muted font-medium leading-relaxed">
+          {t(
+            locale,
+            'المالك يملك تحكماً كاملاً، والمدير (Admin) بصلاحيات واسعة قابلة للتخصيص، والموظف بصلاحيات العمل اليومي.',
+            'Owner has full control, Admin has customizable broad defaults, and Staff handles daily operations.'
+          )}
+        </p>
 
       {/* Offline Notice */}
       {!isOnline && (
@@ -474,6 +634,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           pharmacyName: activePharmacy.name,
           pharmacyPhone: activePharmacy.phone,
           memberName: issuedInvite.memberName,
+          memberPhone: issuedInvite.memberPhone,
           roleLabel,
           username: issuedInvite.username,
           code: issuedInvite.code,
@@ -485,7 +646,10 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           : `https://wa.me/?text=${encodeURIComponent(inviteMessage)}`;
 
         return (
-          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
+          <div
+            ref={inviteBannerRef}
+            className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-extrabold text-emerald-950">
@@ -496,8 +660,20 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                   )}
                 </div>
                 <div className="text-[11px] text-emerald-800 font-semibold mt-0.5">
-                  {t(locale, 'اسم المستخدم', 'Username')}:{' '}
-                  <span className="ps-code font-bold">{issuedInvite.username}</span> •{' '}
+                  {issuedInvite.memberPhone ? (
+                    <>
+                      {t(locale, 'موبايل العضو', 'Member phone')}:{' '}
+                      <span dir="ltr" className="ps-code font-bold">
+                        {issuedInvite.memberPhone}
+                      </span>{' '}
+                      •{' '}
+                    </>
+                  ) : (
+                    <>
+                      {t(locale, 'اسم المستخدم', 'Username')}:{' '}
+                      <span className="ps-code font-bold">{issuedInvite.username}</span> •{' '}
+                    </>
+                  )}
                   {t(locale, 'رقم الصيدلية', 'Pharmacy phone')}:{' '}
                   <span className="ps-code font-bold">{activePharmacy.phone}</span>
                 </div>
@@ -537,7 +713,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                 rel="noreferrer"
                 className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
               >
-                <MessageCircle className="w-4 h-4 shrink-0" />
+                <WhatsAppIcon className="w-4 h-4 shrink-0" />
                 <span>{t(locale, 'إرسال على واتساب', 'Send via WhatsApp')}</span>
               </a>
 
@@ -580,8 +756,8 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         );
       })()}
 
-      {/* Team Members Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* Team Members Roster — Clean Divide-Y Rows (3 Main Icons + Overflow Menu) */}
+      <div className="border border-ps-border rounded-xl overflow-hidden divide-y divide-ps-border bg-white">
         {displayedMembers.map((member) => {
           const status = getMemberStatus(member);
           const isSelf = member.id === activeUser.id;
@@ -619,6 +795,12 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           const canDelete =
             !isSelf &&
             canDeleteMember(activeUser, member, displayedMembers, effectivePrimaryOwnerId).allowed;
+          const hasServerActivationState = members.length > 0;
+          const isUnactivated =
+            status === 'ACTIVE' &&
+            member.role !== 'OWNER' &&
+            (member.hasPendingInvite || (hasServerActivationState && !member.hasPin));
+          const canSendActivation = !isSelf && canEdit && isUnactivated;
 
           const customGranted = member.permissionOverrides?.granted?.length ?? 0;
           const customRevoked = member.permissionOverrides?.revoked?.length ?? 0;
@@ -632,163 +814,190 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                 ? getRoleLabelEnglish(member.role)
                 : getRoleLabelArabic(member.role);
 
+          const overflowItems: OverflowMenuItem[] = [];
+          if (canSendActivation) {
+            overflowItems.push({
+              id: 'whatsapp-activate',
+              label:
+                sendingInviteForId === member.id
+                  ? t(locale, 'جاري تجهيز الرابط...', 'Preparing link...')
+                  : t(locale, 'تفعيل عبر واتساب', 'Activate via WhatsApp'),
+              icon:
+                sendingInviteForId === member.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <WhatsAppIcon className="w-4 h-4" />
+                ),
+              tone: 'success',
+              disabled: !isOnline || sendingInviteForId !== null,
+              onClick: () => {
+                void handleSendWhatsAppActivation(member);
+              },
+            });
+          }
+          if (canSuspend) {
+            overflowItems.push({
+              id: 'suspend',
+              label: t(locale, 'إيقاف مؤقت', 'Suspend'),
+              icon: <Ban className="w-4 h-4" />,
+              tone: 'warning',
+              disabled: !isOnline,
+              onClick: () => setStatusTarget({ member, nextStatus: 'SUSPENDED' }),
+            });
+          }
+          if (canReactivate) {
+            overflowItems.push({
+              id: 'reactivate',
+              label: t(locale, 'إعادة تفعيل', 'Reactivate'),
+              icon: <UserCheck className="w-4 h-4" />,
+              tone: 'success',
+              disabled: !isOnline,
+              onClick: () => setStatusTarget({ member, nextStatus: 'ACTIVE' }),
+            });
+          }
+          if (canDelete) {
+            overflowItems.push({
+              id: 'delete',
+              label: t(locale, 'حذف نهائي', 'Delete Permanently'),
+              icon: <Trash2 className="w-4 h-4" />,
+              tone: 'danger',
+              dividerBefore: overflowItems.length > 0,
+              disabled: !isOnline,
+              onClick: () => setDeleteTarget(member),
+            });
+          }
+
           return (
             <div
               key={member.id}
-              className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+              data-testid={`team-member-row-${member.id}`}
+              className={`px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors ${
                 isSelf
-                  ? 'border-brand-600 bg-brand-50/40'
+                  ? 'bg-brand-50/45 border-s-[3px] border-s-brand-600'
                   : status !== 'ACTIVE'
-                    ? 'border-slate-200 bg-slate-50/80 opacity-85'
-                    : 'border-ps-border bg-ps-recessed'
+                    ? 'bg-slate-50/85 opacity-90'
+                    : 'bg-white hover:bg-ps-recessed/70'
               }`}
             >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-extrabold text-sm text-ps-navy truncate">
-                        {member.name}
-                      </span>
-                      {isSelf && (
-                        <span className="px-1.5 py-0.5 rounded bg-brand-600 text-white text-[9px] font-extrabold">
-                          {t(locale, 'أنت', 'You')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-ps-muted font-semibold ps-code mt-0.5 flex items-center gap-2 flex-wrap">
-                      <span>@{member.username}</span>
-                      {member.phone && (
-                        <span className="inline-flex items-center gap-0.5 text-slate-600">
-                          <Phone className="w-2.5 h-2.5" />
-                          <span dir="ltr">{member.phone}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {statusBadge(status)}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
-                  <span className={`px-2 py-0.5 rounded-md border ${roleBadgeClass(member.role)}`}>
-                    {roleLabel}
-                  </span>
-
-                  {member.role !== 'OWNER' && (customGranted > 0 || customRevoked > 0) ? (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
-                      {t(
-                        locale,
-                        `صلاحيات مخصصة (+${customGranted} / -${customRevoked})`,
-                        `Custom (+${customGranted} / -${customRevoked})`
-                      )}
-                    </span>
-                  ) : member.role === 'ADMIN' ? (
-                    <span className="px-2 py-0.5 rounded-md bg-white text-slate-600 border border-ps-border">
-                      {t(locale, 'الافتراضي الكامل للمدير', 'Default Admin Set')}
-                    </span>
-                  ) : null}
-
-                  {member.hasPendingInvite && (
-                    <span className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 inline-flex items-center gap-1">
-                      <KeyRound className="w-3 h-3 text-brand-700" />
-                      {t(locale, 'بانتظار التفعيل', 'Invite Pending')}
-                    </span>
-                  )}
-
-                  {!member.hasPin && status === 'ACTIVE' && (
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-                      {t(locale, 'بدون PIN بعد', 'No PIN yet')}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-200/70">
-                <button
-                  type="button"
+              {/* Start side (Right in RTL): Activity quick button + Member Identity */}
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                <IconActionButton
+                  label={t(locale, 'عرض النشاط والمبيعات', 'View Activity & Sales')}
+                  icon={<Activity className="w-4 h-4 text-brand-700" />}
                   onClick={() => onViewMemberActivity(member.id)}
-                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-ps-border text-ps-navy text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors"
-                >
-                  <Activity className="w-3.5 h-3.5 text-brand-700" />
-                  <span>{t(locale, 'النشاط', 'Activity')}</span>
-                </button>
+                  data-testid={`member-action-activity-${member.id}`}
+                  className="mt-0.5 sm:mt-0"
+                />
 
-                {canCustomizePerms && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => setPermTarget(member)}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 border border-brand-200 text-brand-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                  >
-                    <Sliders className="w-3.5 h-3.5" />
-                    <span>{t(locale, 'الصلاحيات', 'Permissions')}</span>
-                  </button>
-                )}
-
-                {canEdit && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => {
-                      setEditingMember(member);
-                      setEditName(member.name);
-                      setEditUsername(member.username);
-                      setEditPhone(member.phone ?? '');
-                      setEditTempPin('');
-                      setEditRegenInvite(false);
-                    }}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-ps-border text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{t(locale, 'تعديل', 'Edit')}</span>
-                  </button>
-                )}
-
-                {canSuspend && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => setStatusTarget({ member, nextStatus: 'SUSPENDED' })}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>{t(locale, 'إيقاف', 'Suspend')}</span>
-                  </button>
-                )}
-
-                {canReactivate && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => setStatusTarget({ member, nextStatus: 'ACTIVE' })}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span>{t(locale, 'تفعيل', 'Reactivate')}</span>
-                  </button>
-                )}
-
-                {canDelete && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => setDeleteTarget(member)}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-800 text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                    title={t(
-                      locale,
-                      'حذف نهائي مع الحفاظ على سجل المبيعات',
-                      'Permanently delete while keeping history'
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-extrabold text-sm text-ps-navy truncate">
+                      {member.name}
+                    </span>
+                    {isSelf && (
+                      <span className="px-1.5 py-0.5 rounded bg-brand-600 text-white text-[11px] font-extrabold leading-none">
+                        {t(locale, 'أنت', 'You')}
+                      </span>
                     )}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{t(locale, 'حذف', 'Delete')}</span>
-                  </button>
-                )}
+                    <span className={`px-2 py-0.5 rounded-md border text-[11px] font-extrabold leading-tight ${roleBadgeClass(member.role)}`}>
+                      {roleLabel}
+                    </span>
+                    {statusBadge(status)}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ps-muted font-semibold">
+                    <span className="ps-code">@{member.username}</span>
+                    {member.phone && (
+                      <span className="inline-flex items-center gap-0.5 text-slate-600 ps-code">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        <span dir="ltr">{member.phone}</span>
+                      </span>
+                    )}
+
+                    {member.role !== 'OWNER' && (customGranted > 0 || customRevoked > 0) ? (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                        {t(
+                          locale,
+                          `مخصصة (+${customGranted}/-${customRevoked})`,
+                          `Custom (+${customGranted}/-${customRevoked})`
+                        )}
+                      </span>
+                    ) : member.role === 'ADMIN' ? (
+                      <span className="px-1.5 py-0.5 rounded bg-ps-recessed text-slate-600 border border-ps-border font-bold">
+                        {t(locale, 'الافتراضي للمدير', 'Default Admin')}
+                      </span>
+                    ) : null}
+
+                    {member.hasPendingInvite && (
+                      <span className="px-1.5 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 inline-flex items-center gap-1 font-bold">
+                        <KeyRound className="w-3 h-3 text-brand-700 shrink-0" />
+                        {t(locale, 'بانتظار التفعيل', 'Invite Pending')}
+                      </span>
+                    )}
+
+                    {hasServerActivationState &&
+                      !member.hasPin &&
+                      !member.hasPendingInvite &&
+                      status === 'ACTIVE' &&
+                      member.role !== 'OWNER' && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 inline-flex items-center gap-1 font-bold">
+                          <KeyRound className="w-3 h-3 text-amber-700 shrink-0" />
+                          {t(locale, 'غير مفعّل بعد', 'Not Activated Yet')}
+                        </span>
+                      )}
+
+                    {!member.hasPin && status === 'ACTIVE' && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">
+                        {t(locale, 'بدون PIN بعد', 'No PIN yet')}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
+
+              {/* Management Controls: Permissions, Edit + Overflow Menu */}
+              {(canCustomizePerms || canEdit || overflowItems.length > 0) && (
+                <div className="flex items-center justify-start sm:justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-ps-border/70">
+                  {canCustomizePerms && (
+                    <IconActionButton
+                      variant="brand"
+                      disabled={!isOnline}
+                      label={t(locale, 'تخصيص الصلاحيات', 'Customize Permissions')}
+                      icon={<Sliders className="w-4 h-4" />}
+                      onClick={() => setPermTarget(member)}
+                      data-testid={`member-action-perms-${member.id}`}
+                    />
+                  )}
+
+                  {canEdit && (
+                    <IconActionButton
+                      disabled={!isOnline}
+                      label={t(locale, 'تعديل بيانات العضو', 'Edit Member')}
+                      icon={<Edit3 className="w-4 h-4" />}
+                      onClick={() => {
+                        setEditingMember(member);
+                        setEditName(member.name);
+                        setEditUsername(member.username);
+                        setEditPhone(member.phone ?? '');
+                        setEditTempPin('');
+                        setShowEditTempPin(true);
+                        setEditRegenInvite(false);
+                      }}
+                      data-testid={`member-action-edit-${member.id}`}
+                    />
+                  )}
+
+                  <RowOverflowMenu
+                    buttonLabel={t(locale, 'خيارات إضافية', 'More actions')}
+                    items={overflowItems}
+                    data-testid={`member-action-more-${member.id}`}
+                  />
+                </div>
+              )}
             </div>
           );
         })}
+      </div>
       </div>
 
       {/* Add Staff / Add Admin Modal */}
@@ -845,31 +1054,80 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  {t(locale, 'اسم المستخدم (اختياري)', 'Username (optional)')}
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                {t(locale, 'رقم موبايل الموظف / واتساب', 'Employee Mobile / WhatsApp')}
+              </label>
+              <EgyptianPhoneInput
+                required
+                value={newPhone}
+                onChange={setNewPhone}
+                emitFormat="e164"
+                locale={locale}
+              />
+              <p className="text-[11px] text-ps-muted font-medium mt-1">
+                {t(
+                  locale,
+                  'يُستخدم لتسجيل دخول الموظف وإرسال رابط التفعيل على واتساب.',
+                  'Used for employee login and WhatsApp activation.'
+                )}
+              </p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-extrabold text-slate-700">
+                  {t(
+                    locale,
+                    'رمز الدخول السريع (PIN - 4 إلى 6 أرقام)',
+                    'Login PIN (4-6 digits)'
+                  )}
                 </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPin(generateStrongLocalPin());
+                    setShowNewPin(true);
+                  }}
+                  className="text-[11px] ps-link inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t(locale, 'توليد PIN قوي', 'Generate PIN')}</span>
+                </button>
+              </div>
+              <div className="relative">
                 <input
-                  type="text"
+                  type={showNewPin ? 'text' : 'password'}
+                  inputMode="numeric"
                   dir="ltr"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="sara_ali"
-                  className="ps-input ps-code"
+                  required
+                  minLength={4}
+                  maxLength={6}
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="7391"
+                  className="ps-input ps-num text-center tracking-widest font-bold px-9"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPin((v) => !v)}
+                  aria-label={
+                    showNewPin
+                      ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                      : t(locale, 'إظهار الرمز', 'Show PIN')
+                  }
+                  className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
+                >
+                  {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  {t(locale, 'رقم الموبايل / واتساب (اختياري)', 'Phone / WhatsApp (optional)')}
-                </label>
-                <EgyptianPhoneInput
-                  value={newPhone}
-                  onChange={setNewPhone}
-                  emitFormat="e164"
-                  locale={locale}
-                />
-              </div>
+              {newPin.length >= 4 && !validatePinFormat(newPin).valid && (
+                <p className="text-[11px] font-bold text-red-700 mt-1">
+                  {locale === 'en'
+                    ? validatePinFormat(newPin).reasonEn
+                    : validatePinFormat(newPin).reasonAr}
+                </p>
+              )}
             </div>
 
             <label className="flex items-start gap-2.5 p-3 rounded-xl bg-brand-50/60 border border-brand-100 cursor-pointer text-xs font-semibold text-ps-navy">
@@ -882,31 +1140,11 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
               <span>
                 {t(
                   locale,
-                  'إنشاء رمز دعوة آمن لمرة واحدة (يقوم الموظف بإعداد كلمة مروره ورمز الـ PIN بنفسه)',
-                  'Generate a one-time invite code (member sets their own password and PIN)'
+                  'إنشاء رابط تفعيل عبر واتساب (اختياري — يسمح للموظف بتأكيد أو تغيير الـ PIN من جهازه)',
+                  'Generate WhatsApp activation link (optional — lets member confirm or change their PIN)'
                 )}
               </span>
             </label>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {t(
-                  locale,
-                  'رمز دخول سريع مؤقت للوردية (اختياري، 4-6 أرقام)',
-                  'Temporary Shift PIN (optional, 4-6 digits)'
-                )}
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                dir="ltr"
-                maxLength={6}
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="7391"
-                className="ps-input ps-num text-center tracking-widest font-bold"
-              />
-            </div>
 
             <button
               type="submit"
@@ -986,23 +1224,57 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {t(
-                  locale,
-                  'تعيين رمز PIN مؤقت جديد (يُترك فارغاً للإبقاء على الحالي)',
-                  'Reset Temporary PIN (leave blank to keep current)'
-                )}
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                dir="ltr"
-                maxLength={6}
-                value={editTempPin}
-                onChange={(e) => setEditTempPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="••••"
-                className="ps-input ps-num text-center tracking-widest"
-              />
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-extrabold text-slate-700">
+                  {t(
+                    locale,
+                    'تعيين رمز PIN مؤقت جديد (يُترك فارغاً للإبقاء على الحالي)',
+                    'Reset Temporary PIN (leave blank to keep current)'
+                  )}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditTempPin(generateStrongLocalPin());
+                    setShowEditTempPin(true);
+                  }}
+                  className="text-[11px] ps-link inline-flex items-center gap-1 shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t(locale, 'توليد PIN قوي', 'Generate PIN')}</span>
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showEditTempPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={6}
+                  value={editTempPin}
+                  onChange={(e) => setEditTempPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="••••"
+                  className="ps-input ps-num text-center tracking-widest font-bold px-9"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowEditTempPin((v) => !v)}
+                  aria-label={
+                    showEditTempPin
+                      ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                      : t(locale, 'إظهار الرمز', 'Show PIN')
+                  }
+                  className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
+                >
+                  {showEditTempPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {editTempPin.length >= 4 && !validatePinFormat(editTempPin).valid && (
+                <p className="text-[11px] font-bold text-red-700 mt-1">
+                  {locale === 'en'
+                    ? validatePinFormat(editTempPin).reasonEn
+                    : validatePinFormat(editTempPin).reasonAr}
+                </p>
+              )}
             </div>
 
             <label className="flex items-start gap-2.5 p-3 rounded-xl bg-ps-recessed border border-ps-border cursor-pointer text-xs font-semibold text-ps-navy">

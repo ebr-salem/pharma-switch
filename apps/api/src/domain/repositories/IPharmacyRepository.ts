@@ -104,6 +104,7 @@ export interface IPharmacyRepository {
   // Auth & Team Management Ports
   findUserAuthRecordById(pharmacyId: string, userId: string): Promise<StoredUserAuthRecord | null>;
   findUserAuthRecordByUsername(pharmacyId: string, username: string): Promise<StoredUserAuthRecord | null>;
+  findUserAuthRecordByPhone(pharmacyId: string, phone: string): Promise<StoredUserAuthRecord | null>;
   findUserByInviteHash(pharmacyId: string, inviteTokenHash: string): Promise<StoredUserAuthRecord | null>;
   listPharmacyUserAuthRecords(pharmacyId: string): Promise<StoredUserAuthRecord[]>;
   findPrimaryOwnerAuthRecord(pharmacyId: string): Promise<StoredUserAuthRecord | null>;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, Lock, Users, X } from 'lucide-react';
 import {
@@ -12,10 +12,12 @@ import {
 import { localDb } from '../../../infrastructure/db/DexieDatabase';
 import { useApp } from '../../context/AppContext';
 import { formatMoney, t, type Locale } from '../../i18n/teamTranslations';
+import { focusAndHighlightElement } from '../../utils/sectionJump';
 
 interface EmployeeAccountabilitySectionProps {
   selectedMemberId: string;
   onSelectMemberId: (id: string) => void;
+  focusSignal?: { memberId: string; nonce: number } | null;
 }
 
 type PeriodPreset = 'TODAY' | '7D' | '30D' | 'ALL';
@@ -38,9 +40,27 @@ function shortPaymentLabel(method: PaymentMethod, locale: Locale): React.ReactNo
 export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySectionProps> = ({
   selectedMemberId,
   onSelectMemberId,
+  focusSignal,
 }) => {
   const { activePharmacy, activeUser, pharmacyUsers, locale } = useApp();
   const [period, setPeriod] = useState<PeriodPreset>('30D');
+  const employeeBreakdownRef = useRef<HTMLDivElement | null>(null);
+  const selectedInvoicesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusSignal) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        focusAndHighlightElement(employeeBreakdownRef.current);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [focusSignal?.nonce]);
 
   const canView = activeUser
     ? hasAnyPermission(activeUser, ['VIEW_EMPLOYEE_PERFORMANCE', 'SALES_VIEW_ALL'])
@@ -133,7 +153,11 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
           </h3>
         </div>
 
-        <div className="inline-flex bg-slate-800 border border-slate-700 p-0.5 rounded-lg text-[11px] font-extrabold shrink-0">
+        <div
+          role="group"
+          aria-label={t(locale, 'الفترة الزمنية للتقرير', 'Report time range')}
+          className="inline-flex bg-slate-800 border border-slate-700 p-0.5 rounded-lg text-[11px] font-extrabold shrink-0"
+        >
           {(
             [
               { id: 'TODAY', ar: 'اليوم', en: 'Today' },
@@ -145,9 +169,12 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
             <button
               key={opt.id}
               type="button"
+              aria-pressed={period === opt.id}
               onClick={() => setPeriod(opt.id)}
               className={`px-2.5 py-1 rounded-md transition-colors ${
-                period === opt.id ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
+                period === opt.id
+                  ? 'bg-brand-600 text-white shadow-sm ring-1 ring-brand-400/40'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
               }`}
             >
               {locale === 'en' ? opt.en : opt.ar}
@@ -241,7 +268,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                         }`}
                       >
                         {formatMoney(amount, locale)}{' '}
-                        <span className="text-[10px] font-bold">{currencyLabel}</span>
+                        <span className="text-[11px] font-bold">{currencyLabel}</span>
                       </span>
                     </div>
                   );
@@ -257,7 +284,11 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
         </div>
 
         {/* Employee Breakdown & Invoices Section — filter sits directly above what it filters */}
-        <div className="border-t border-ps-border pt-4 space-y-3">
+        <div
+          ref={employeeBreakdownRef}
+          data-testid="employee-breakdown-section"
+          className="border-t border-ps-border pt-4 pb-2 px-2 -mx-2 rounded-xl space-y-3"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <h4 className="font-extrabold text-sm text-ps-navy">
               {t(locale, 'تفصيل الموظفين والفواتير', 'Employees & Invoices')}
@@ -319,7 +350,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                       <div className="font-black text-brand-800">
                         {formatMoney(emp.completedSalesTotal, locale)} {currencyLabel}
                       </div>
-                      <div className="text-[10px] text-ps-muted font-bold">
+                      <div className="text-[11px] text-ps-muted font-bold">
                         {emp.completedSalesCount} {t(locale, 'فاتورة', 'inv')}
                         {canSeeProfit
                           ? ` • ${t(locale, 'ربح', 'profit')}: ${formatMoney(emp.completedNetProfit, locale)}`
@@ -330,8 +361,15 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                     {!selectedEmployee && (
                       <button
                         type="button"
-                        onClick={() => onSelectMemberId(emp.userId)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-md bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-ps-strong text-ps-navy text-[11px] font-extrabold transition-colors shrink-0"
+                        onClick={() => {
+                          onSelectMemberId(emp.userId);
+                          window.requestAnimationFrame(() => {
+                            window.requestAnimationFrame(() => {
+                              focusAndHighlightElement(selectedInvoicesRef.current);
+                            });
+                          });
+                        }}
+                        className="min-h-[34px] px-2 py-1 text-[11px] ps-link shrink-0"
                       >
                         {t(locale, 'عرض الفواتير', 'Invoices')}
                       </button>
@@ -371,7 +409,11 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
 
           {/* Selected Employee Invoices */}
           {selectedEmployee && (
-            <div className="space-y-2 pt-1">
+            <div
+              ref={selectedInvoicesRef}
+              data-testid="employee-invoices-section"
+              className="space-y-2 p-2 -mx-2 rounded-xl"
+            >
               <div className="text-xs font-extrabold text-ps-navy ps-num">
                 {t(
                   locale,
@@ -402,7 +444,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                           })}
                         </span>
                         {s.status !== 'COMPLETED' && (
-                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 text-[10px] font-extrabold">
+                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 text-[11px] font-extrabold">
                             {s.status}
                             {s.statusChangedByUserName ? ` • ${s.statusChangedByUserName}` : ''}
                           </span>
@@ -413,7 +455,7 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
                           (s.payments ?? []).map((p, i) => (
                             <span
                               key={`${s.id}-p-${i}`}
-                              className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                              className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
                             >
                               <span>{shortPaymentLabel(p.method, locale)}:</span>
                               <span>{formatMoney(p.amount, locale)}</span>

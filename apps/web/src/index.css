@@ -85,6 +85,11 @@
     @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-ps-dark hover:bg-ps-navy text-white font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
+  /* Inline Clickable Action Link (clear underline signifier) */
+  .ps-link {
+    @apply inline-flex items-center gap-1 font-extrabold text-brand-700 hover:text-brand-900 underline underline-offset-4 decoration-brand-600/60 hover:decoration-brand-800 transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none;
+  }
+
   /* Tabular numerals & BiDi-safe code primitives */
   .ps-num {
     font-variant-numeric: tabular-nums;
@@ -159,6 +164,41 @@
   animation: psSheetIn 220ms var(--ps-ease-out) both;
 }
 
+@keyframes psJumpHighlightOverlay {
+  0% {
+    background-color: rgb(16 185 129 / 0.34);
+    box-shadow:
+      inset 0 0 0 2px rgb(16 185 129 / 0.72),
+      0 0 0 4px rgb(16 185 129 / 0.2);
+  }
+  30% {
+    background-color: rgb(16 185 129 / 0.24);
+    box-shadow:
+      inset 0 0 0 2px rgb(16 185 129 / 0.52),
+      0 0 0 3px rgb(16 185 129 / 0.12);
+  }
+  100% {
+    background-color: rgb(16 185 129 / 0);
+    box-shadow:
+      inset 0 0 0 2px rgb(16 185 129 / 0),
+      0 0 0 4px rgb(16 185 129 / 0);
+  }
+}
+
+.ps-jump-highlight {
+  position: relative;
+}
+
+.ps-jump-highlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 25;
+  animation: psJumpHighlightOverlay 2000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -170,5 +210,10 @@
   }
   .ps-modal-panel {
     transform: none !important;
+  }
+  .ps-jump-highlight::after {
+    background-color: rgb(16 185 129 / 0.16);
+    box-shadow: inset 0 0 0 2px rgb(16 185 129 / 0.65);
+    animation: none !important;
   }
 }

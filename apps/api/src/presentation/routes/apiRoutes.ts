@@ -24,11 +24,17 @@ const RegisterBodySchema = z.object({
   preloadEgyptianCatalog: z.boolean().default(true),
 });
 
-const LoginBodySchema = z.object({
-  phone: z.string().trim().min(3).max(40),
-  password: z.string().min(4).max(128),
-  username: z.string().trim().max(80).optional(),
-});
+const LoginBodySchema = z
+  .object({
+    phone: z.string().trim().min(3).max(40),
+    password: z.string().min(4).max(128).optional(),
+    username: z.string().trim().max(80).optional(),
+    memberPhone: z.string().trim().min(3).max(40).optional(),
+    pinCode: z.string().trim().min(4).max(6).optional(),
+  })
+  .refine((d) => Boolean(d.password || d.pinCode), {
+    message: 'يرجى إدخال كلمة المرور أو رمز الـ PIN.',
+  });
 
 const DemoBodySchema = z.object({
   existingDemoId: z.string().max(64).optional(),
@@ -37,7 +43,7 @@ const DemoBodySchema = z.object({
 const ActivateInviteBodySchema = z.object({
   phone: z.string().trim().min(3).max(40),
   inviteCode: z.string().trim().min(4).max(40),
-  password: z.string().min(6, 'كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام').max(128),
+  password: z.string().min(6, 'كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام').max(128).optional(),
   pinCode: z.string().trim().min(4).max(6),
 });
 
@@ -300,11 +306,18 @@ export function registerApiRoutes(
         sessionMode: res.sessionMode,
       };
     } catch (err) {
-      if (err instanceof HttpError && err.statusCode === 403) {
-        return handleRouteError(reply, err, 'الحساب غير نشط.');
+      if (
+        err instanceof z.ZodError ||
+        (err instanceof HttpError &&
+          (err.statusCode === 400 || err.statusCode === 403 || err.statusCode === 429))
+      ) {
+        return handleRouteError(reply, err, 'تعذر تسجيل الدخول.');
+      }
+      if (err instanceof HttpError && err.statusCode === 401) {
+        return reply.code(401).send({ error: err.message });
       }
       return reply.code(401).send({
-        error: 'رقم الهاتف أو كلمة المرور غير صحيحة.',
+        error: 'بيانات الدخول غير صحيحة.',
       });
     }
   });
@@ -462,7 +475,7 @@ export function registerApiRoutes(
     }
   });
 
-  app.patch('/api/team/members/:memberId', { preHandler: [authenticate] }, async (request, reply) => {
+  const handleUpdateTeamMember = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const auth = getAuth(request);
       const params = request.params as { memberId: string };
@@ -478,7 +491,14 @@ export function registerApiRoutes(
     } catch (err) {
       return handleRouteError(reply, err, 'تعذر تعديل بيانات العضو');
     }
-  });
+  };
+
+  app.patch('/api/team/members/:memberId', { preHandler: [authenticate] }, handleUpdateTeamMember);
+  app.post(
+    '/api/team/members/:memberId/update',
+    { preHandler: [authenticate] },
+    handleUpdateTeamMember
+  );
 
   app.post(
     '/api/team/members/:memberId/status',
@@ -502,24 +522,27 @@ export function registerApiRoutes(
     }
   );
 
-  app.delete(
-    '/api/team/members/:memberId',
-    { preHandler: [authenticate] },
-    async (request, reply) => {
-      try {
-        const auth = getAuth(request);
-        const params = request.params as { memberId: string };
-        const res = await deps.teamUseCases.deleteMember({
-          pharmacyId: auth.pharmacyId,
-          actor: auth.user,
-          memberId: params.memberId,
-        });
-        publishRevision(auth.pharmacyId, res.syncRevision);
-        return res;
-      } catch (err) {
-        return handleRouteError(reply, err, 'تعذر حذف العضو');
-      }
+  const handleDeleteTeamMember = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const auth = getAuth(request);
+      const params = request.params as { memberId: string };
+      const res = await deps.teamUseCases.deleteMember({
+        pharmacyId: auth.pharmacyId,
+        actor: auth.user,
+        memberId: params.memberId,
+      });
+      publishRevision(auth.pharmacyId, res.syncRevision);
+      return res;
+    } catch (err) {
+      return handleRouteError(reply, err, 'تعذر حذف العضو');
     }
+  };
+
+  app.delete('/api/team/members/:memberId', { preHandler: [authenticate] }, handleDeleteTeamMember);
+  app.post(
+    '/api/team/members/:memberId/delete',
+    { preHandler: [authenticate] },
+    handleDeleteTeamMember
   );
 
   app.get('/api/audit-logs', { preHandler: [authenticate] }, async (request, reply) => {

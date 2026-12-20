@@ -11,8 +11,14 @@ import { ApiClient } from '../../infrastructure/api/ApiClient';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
 import { CatalogSearchService } from '../../application/CatalogSearchService';
 import type { Locale } from '../i18n/teamTranslations';
+import { focusAndHighlightElement } from '../utils/sectionJump';
 
 export type NavTab = 'pos' | 'purchases' | 'inventory' | 'dashboard' | 'settings';
+
+export interface PendingSectionJump {
+  targetId: string;
+  nonce: number;
+}
 
 export interface ToastMessage {
   id: number;
@@ -31,9 +37,11 @@ interface AppContextValue {
   pharmacyUsers: AppUser[];
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  pendingSectionJump: PendingSectionJump | null;
+  jumpToSection: (tab: NavTab, targetId: string) => void;
+  clearPendingSectionJump: () => void;
   sessionMode: 'TERMINAL' | 'PERSONAL';
   locale: Locale;
-  setLocale: (locale: Locale) => void;
   isOnline: boolean;
   isSimulatedOffline: boolean;
   toggleSimulatedOffline: () => void;
@@ -95,10 +103,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.history.replaceState(null, '', `${window.location.pathname}#${tab}`);
     }
   }, []);
-  const [locale, setLocaleState] = useState<Locale>(() => {
-    const saved = localStorage.getItem('pharma_locale');
-    return saved === 'en' ? 'en' : 'ar';
-  });
+  const [pendingSectionJump, setPendingSectionJump] = useState<PendingSectionJump | null>(null);
+  const jumpToSection = useCallback(
+    (tab: NavTab, targetId: string) => {
+      setActiveTab(tab);
+      setPendingSectionJump({ targetId, nonce: Date.now() });
+    },
+    [setActiveTab]
+  );
+  const clearPendingSectionJump = useCallback(() => {
+    setPendingSectionJump(null);
+  }, []);
+  const locale = 'ar' as Locale;
   const [isOnline, setIsOnline] = useState<boolean>(() => ApiClient.isEffectivelyOnline());
   const [isSimulatedOffline, setIsSimulatedOffline] = useState<boolean>(() =>
     ApiClient.isSimulatedOffline()
@@ -108,15 +124,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
 
-  const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    localStorage.setItem('pharma_locale', next);
+  useEffect(() => {
+    if (ApiClient.isSimulatedOffline()) {
+      ApiClient.setSimulatedOffline(false);
+    }
   }, []);
 
   useEffect(() => {
-    document.documentElement.lang = locale;
-    document.documentElement.dir = locale === 'en' ? 'ltr' : 'rtl';
-  }, [locale]);
+    localStorage.removeItem('pharma_locale');
+    document.documentElement.lang = 'ar';
+    document.documentElement.dir = 'rtl';
+  }, []);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'success') => {
     const id = Date.now() + Math.random();
@@ -438,9 +456,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pharmacyUsers,
         activeTab,
         setActiveTab,
+        pendingSectionJump,
+        jumpToSection,
+        clearPendingSectionJump,
         sessionMode,
         locale,
-        setLocale,
         isOnline,
         isSimulatedOffline,
         toggleSimulatedOffline,
@@ -495,4 +515,38 @@ export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
+}
+
+/**
+ * Listens for a cross-tab `jumpToSection(tab, targetId)` request targeting `targetId`,
+ * runs optional `onBeforeFocus` (e.g. switching a sub-tab), waits for layout commit,
+ * then smoothly scrolls to and highlights `ref.current` with a green-to-transparent fade.
+ */
+export function useSectionJumpTarget(
+  targetId: string,
+  ref: React.RefObject<HTMLElement | null>,
+  onBeforeFocus?: () => void
+): void {
+  const { pendingSectionJump, clearPendingSectionJump } = useApp();
+  const onBeforeFocusRef = React.useRef(onBeforeFocus);
+  onBeforeFocusRef.current = onBeforeFocus;
+
+  useEffect(() => {
+    if (!pendingSectionJump || pendingSectionJump.targetId !== targetId) return;
+
+    onBeforeFocusRef.current?.();
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        focusAndHighlightElement(ref.current);
+        clearPendingSectionJump();
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [pendingSectionJump, targetId, ref, clearPendingSectionJump]);
 }

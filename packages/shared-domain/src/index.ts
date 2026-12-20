@@ -7,6 +7,7 @@ export * from './services/MedicineSearchNormalizer.js';
 export * from './services/CatalogSearchRanker.js';
 export * from './services/MedicineFormMapping.js';
 export * from './services/EmployeeAccountabilityService.js';
+export * from './services/SupplierAnalyticsService.js';
 export * from './permissions/RolePermissions.js';
 export * from './permissions/TeamPolicy.js';
 export * from './security/PinCrypto.js';

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Globe,
   KeyRound,
   RefreshCw,
   ShieldCheck,
@@ -36,7 +35,7 @@ function generateStrongLocalPin(): string {
 }
 
 export const OnboardingPage: React.FC = () => {
-  const { showToast, locale, setLocale } = useApp();
+  const { showToast, locale } = useApp();
   const [mode, setMode] = useState<'demo' | 'register' | 'login' | 'invite'>('demo');
   const [loading, setLoading] = useState(false);
 
@@ -51,7 +50,9 @@ export const OnboardingPage: React.FC = () => {
 
   // Team login / invite activation state
   const [loginAsTeamMember, setLoginAsTeamMember] = useState(false);
-  const [username, setUsername] = useState('');
+  const [memberPhone, setMemberPhone] = useState('');
+  const [loginPin, setLoginPin] = useState('');
+  const [showLoginPin, setShowLoginPin] = useState(false);
   const [inviteCode, setInviteCode] = useState('');
   const [memberPin, setMemberPin] = useState('');
   const [showMemberPin, setShowMemberPin] = useState(false);
@@ -154,17 +155,68 @@ export const OnboardingPage: React.FC = () => {
       );
       return;
     }
+
+    if (loginAsTeamMember) {
+      const memberPhoneCheck = validateEgyptianMobile(memberPhone);
+      if (!memberPhoneCheck.valid) {
+        showToast(
+          (locale === 'en' ? memberPhoneCheck.errorEn : memberPhoneCheck.errorAr) ??
+            t(locale, 'رقم موبايل الموظف غير صحيح.', 'Invalid member mobile number.'),
+          'error'
+        );
+        return;
+      }
+      const cleanPin = loginPin.trim();
+      if (!/^\d{4,6}$/.test(cleanPin)) {
+        showToast(
+          t(locale, 'رمز الـ PIN لازم يكون 4 إلى 6 أرقام.', 'PIN must be 4 to 6 digits.'),
+          'error'
+        );
+        return;
+      }
+      setLoading(true);
+      try {
+        const { token, snapshot, activeUserId, sessionMode } = await ApiClient.loginPharmacy({
+          phone: phoneCheck.local11,
+          memberPhone: memberPhoneCheck.e164,
+          pinCode: cleanPin,
+        });
+        ApiClient.setToken(token);
+        await OfflinePharmacyService.hydrateSnapshotToLocal(snapshot, {
+          explicitActiveUserId: activeUserId,
+          sessionMode: sessionMode ?? 'PERSONAL',
+        });
+        showToast(
+          t(
+            locale,
+            `مرحباً بعودتك إلى ${snapshot.pharmacy.name}`,
+            `Welcome back to ${snapshot.pharmacy.name}`
+          ),
+          'success'
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : t(locale, 'بيانات الدخول غير صحيحة', 'Invalid credentials'),
+          'error'
+        );
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true);
     try {
       const { token, snapshot, activeUserId, sessionMode } = await ApiClient.loginPharmacy({
         phone: phoneCheck.local11,
         password,
-        ...(loginAsTeamMember && username.trim() ? { username: username.trim() } : {}),
       });
       ApiClient.setToken(token);
       await OfflinePharmacyService.hydrateSnapshotToLocal(snapshot, {
         explicitActiveUserId: activeUserId,
-        sessionMode: sessionMode ?? (loginAsTeamMember ? 'PERSONAL' : 'TERMINAL'),
+        sessionMode: sessionMode ?? 'TERMINAL',
       });
       showToast(
         t(
@@ -196,13 +248,21 @@ export const OnboardingPage: React.FC = () => {
       );
       return;
     }
+    const pinCheck = validatePinFormat(memberPin);
+    if (!pinCheck.valid) {
+      showToast(
+        (locale === 'en' ? pinCheck.reasonEn : pinCheck.reasonAr) ??
+          t(locale, 'رمز الـ PIN غير صالح.', 'Invalid PIN.'),
+        'error'
+      );
+      return;
+    }
     setLoading(true);
     try {
       const { token, snapshot, activeUserId, sessionMode } = await ApiClient.activateInvite({
         phone: phoneCheck.local11,
         inviteCode,
-        password,
-        pinCode: memberPin,
+        pinCode: memberPin.trim(),
       });
       ApiClient.setToken(token);
       await OfflinePharmacyService.hydrateSnapshotToLocal(snapshot, {
@@ -242,14 +302,6 @@ export const OnboardingPage: React.FC = () => {
                   marginInlineStart: locale === 'en' ? '-7px' : '-21px',
                 }}
               />
-              <button
-                type="button"
-                onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}
-                className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-extrabold inline-flex items-center gap-1.5 border border-slate-700 transition-colors"
-              >
-                <Globe className="w-3.5 h-3.5 text-brand-400" />
-                <span>{locale === 'ar' ? 'EN' : 'عربي'}</span>
-              </button>
             </div>
 
             <div className="h-1 w-16 bg-brand-500" aria-hidden="true" />
@@ -356,7 +408,7 @@ export const OnboardingPage: React.FC = () => {
                   onClick={() => setMode(tab.id)}
                   className={`relative min-h-[48px] px-1 py-2.5 text-[11px] sm:text-xs font-extrabold transition-colors leading-tight ${
                     active
-                      ? 'bg-white text-brand-800'
+                      ? 'bg-white text-brand-900 font-black shadow-sm'
                       : 'text-ps-muted hover:text-ps-navy hover:bg-slate-100/80'
                   }`}
                 >
@@ -633,44 +685,86 @@ export const OnboardingPage: React.FC = () => {
                   />
                 </div>
 
-                {loginAsTeamMember && (
+                {loginAsTeamMember ? (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="login-member-phone"
+                        className="block text-xs font-extrabold text-ps-navy mb-1"
+                      >
+                        {t(locale, 'رقم موبايل الموظف / المدير', 'Employee / Admin Mobile Number')}
+                      </label>
+                      <EgyptianPhoneInput
+                        id="login-member-phone"
+                        required
+                        emitFormat="e164"
+                        value={memberPhone}
+                        onChange={setMemberPhone}
+                        locale={locale}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="login-pin"
+                        className="block text-xs font-extrabold text-ps-navy mb-1"
+                      >
+                        {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Login PIN')}
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="login-pin"
+                          type={showLoginPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          dir="ltr"
+                          required
+                          minLength={4}
+                          maxLength={6}
+                          value={loginPin}
+                          onChange={(e) =>
+                            setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                          placeholder="••••"
+                          className="ps-input ps-num text-center tracking-[0.35em] font-extrabold text-lg px-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPin((v) => !v)}
+                          aria-label={
+                            showLoginPin
+                              ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                              : t(locale, 'إظهار الرمز', 'Show PIN')
+                          }
+                          className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
+                        >
+                          {showLoginPin ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
                   <div>
                     <label
-                      htmlFor="login-username"
+                      htmlFor="login-password"
                       className="block text-xs font-extrabold text-ps-navy mb-1"
                     >
-                      {t(locale, 'اسم المستخدم', 'Username')}
+                      {t(locale, 'كلمة المرور', 'Password')}
                     </label>
                     <input
-                      id="login-username"
-                      type="text"
-                      dir="ltr"
+                      id="login-password"
+                      type="password"
                       required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="e.g. sara_admin"
-                      className="ps-input ps-code"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="ps-input"
                     />
                   </div>
                 )}
-
-                <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-extrabold text-ps-navy mb-1"
-                  >
-                    {t(locale, 'كلمة المرور', 'Password')}
-                  </label>
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="ps-input"
-                  />
-                </div>
                 <button
                   type="submit"
                   disabled={loading}
@@ -690,8 +784,8 @@ export const OnboardingPage: React.FC = () => {
                   <span>
                     {t(
                       locale,
-                      'استخدم رمز الدعوة الذي أرسله لك مالك الصيدلية لإعداد كلمة المرور ورمز الـ PIN الشخصي.',
-                      'Use the invite code shared by your pharmacy Owner to set your password and personal shift PIN.'
+                      'استخدم رمز الدعوة الذي أرسله لك مالك الصيدلية لإعداد رمز الدخول السريع (PIN) الخاص بك بدون كلمة مرور.',
+                      'Use the invite code shared by your pharmacy Owner to set your personal login PIN — no password needed.'
                     )}
                   </span>
                 </div>
@@ -732,83 +826,63 @@ export const OnboardingPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="inv-password"
-                      className="block text-xs font-extrabold text-ps-navy mb-1"
-                    >
-                      {t(locale, 'كلمة المرور الجديدة', 'New Password')}
+                <div>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label htmlFor="inv-pin" className="block text-xs font-extrabold text-ps-navy">
+                      {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemberPin(generateStrongLocalPin());
+                        setShowMemberPin(true);
+                        setPinAutoGenerated(true);
+                      }}
+                      className="text-[11px] ps-link"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>{t(locale, 'توليد PIN قوي', 'Generate')}</span>
+                    </button>
+                  </div>
+                  <div className="relative">
                     <input
-                      id="inv-password"
-                      type="password"
+                      id="inv-pin"
+                      type={showMemberPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      dir="ltr"
                       required
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="ps-input"
+                      minLength={4}
+                      maxLength={6}
+                      value={memberPin}
+                      onChange={(e) => {
+                        setPinAutoGenerated(false);
+                        setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      }}
+                      placeholder="7391"
+                      className="ps-input ps-num text-center tracking-widest font-bold px-9"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowMemberPin((v) => !v)}
+                      aria-label={
+                        showMemberPin
+                          ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                          : t(locale, 'إظهار الرمز', 'Show PIN')
+                      }
+                      className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
+                    >
+                      {showMemberPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
-                  <div>
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <label htmlFor="inv-pin" className="block text-xs font-extrabold text-ps-navy">
-                        {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMemberPin(generateStrongLocalPin());
-                          setShowMemberPin(true);
-                          setPinAutoGenerated(true);
-                        }}
-                        className="text-[10px] font-extrabold text-brand-700 hover:text-brand-900 inline-flex items-center gap-0.5"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>{t(locale, 'توليد PIN قوي', 'Generate')}</span>
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <input
-                        id="inv-pin"
-                        type={showMemberPin ? 'text' : 'password'}
-                        inputMode="numeric"
-                        dir="ltr"
-                        required
-                        minLength={4}
-                        maxLength={6}
-                        value={memberPin}
-                        onChange={(e) => {
-                          setPinAutoGenerated(false);
-                          setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 6));
-                        }}
-                        placeholder="7391"
-                        className="ps-input ps-num text-center tracking-widest font-bold px-9"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowMemberPin((v) => !v)}
-                        aria-label={
-                          showMemberPin
-                            ? t(locale, 'إخفاء الرمز', 'Hide PIN')
-                            : t(locale, 'إظهار الرمز', 'Show PIN')
-                        }
-                        className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
-                      >
-                        {showMemberPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    {pinAutoGenerated && (
-                      <p className="text-[10px] text-emerald-700 font-semibold mt-1">
-                        {t(
-                          locale,
-                          'تم توليده محلياً جوه جهازك بأمان — احفظه أو غيّره زي ما تحب.',
-                          'Generated locally on your device — save or edit it freely.'
-                        )}
-                      </p>
-                    )}
-                  </div>
+                  {pinAutoGenerated && (
+                    <p className="text-[10px] text-emerald-700 font-semibold mt-1">
+                      {t(
+                        locale,
+                        'تم توليده محلياً جوه جهازك بأمان — احفظه أو غيّره زي ما تحب.',
+                        'Generated locally on your device — save or edit it freely.'
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 <button

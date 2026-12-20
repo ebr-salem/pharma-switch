@@ -205,8 +205,10 @@ export class ApiClient {
 
   static async loginPharmacy(payload: {
     phone: string;
-    password: string;
+    password?: string;
     username?: string;
+    memberPhone?: string;
+    pinCode?: string;
   }): Promise<AuthSessionResponse> {
     return this.request('/api/auth/login', {
       method: 'POST',
@@ -218,7 +220,7 @@ export class ApiClient {
   static async activateInvite(payload: {
     phone: string;
     inviteCode: string;
-    password: string;
+    password?: string;
     pinCode: string;
   }): Promise<AuthSessionResponse> {
     return this.request('/api/auth/activate-invite', {
@@ -301,8 +303,8 @@ export class ApiClient {
     inviteExpiresAt: string | null;
     syncRevision: number;
   }> {
-    return this.request(`/api/team/members/${encodeURIComponent(memberId)}`, {
-      method: 'PATCH',
+    return this.request(`/api/team/members/${encodeURIComponent(memberId)}/update`, {
+      method: 'POST',
       body: JSON.stringify(payload),
     });
   }
@@ -320,8 +322,9 @@ export class ApiClient {
   static async deleteTeamMember(
     memberId: string
   ): Promise<{ deletedMemberId: string; syncRevision: number }> {
-    return this.request(`/api/team/members/${encodeURIComponent(memberId)}`, {
-      method: 'DELETE',
+    return this.request(`/api/team/members/${encodeURIComponent(memberId)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     });
   }
 

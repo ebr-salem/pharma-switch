@@ -148,7 +148,7 @@ export const PermissionCustomizationModal: React.FC<PermissionCustomizationModal
           <button
             type="button"
             onClick={restoreDefaults}
-            className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-slate-100 text-ps-navy border border-ps-border font-extrabold text-[11px] inline-flex items-center gap-1.5 transition-colors"
+            className="min-h-[34px] px-2 py-1 text-[11px] ps-link"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{t(locale, 'استعادة الصلاحيات الافتراضية', 'Restore Defaults')}</span>

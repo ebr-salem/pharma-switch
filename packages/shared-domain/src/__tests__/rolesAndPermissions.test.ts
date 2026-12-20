@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS,
+  EGYPT_MOBILE_ACCEPTED_REGEX,
   LEGACY_ROLE_GRANTS,
   OWNER_ONLY_PERMISSIONS,
   ROLE_DEFAULT_PERMISSIONS,
@@ -522,5 +523,74 @@ describe('EgyptianPhone validation & normalization', () => {
     expect(shortValidPrefix.valid).toBe(false);
     expect(shortValidPrefix.isPrefixInvalid).toBe(false);
     expect(validateEgyptianMobile('').valid).toBe(false);
+  });
+
+  it('round-trips partial +20 E.164 values without duplicating 20 and normalizes spaced/Arabic digits', () => {
+    expect(extractEgyptianNational10('+20')).toBe('');
+    expect(extractEgyptianNational10('+201')).toBe('1');
+    expect(extractEgyptianNational10('+2010')).toBe('10');
+    expect(extractEgyptianNational10('+2011')).toBe('11');
+    expect(extractEgyptianNational10('+2012')).toBe('12');
+    expect(extractEgyptianNational10('+2015')).toBe('15');
+    expect(extractEgyptianNational10('+2020')).toBe('20');
+
+    for (const full of ['1012345678', '1122334455', '1234567890', '1598765432']) {
+      let controlledValue = '';
+      for (let i = 0; i < full.length; i += 1) {
+        const displayed = extractEgyptianNational10(controlledValue);
+        const typedRaw = `${displayed}${full[i]}`;
+        const nextNational = extractEgyptianNational10(typedRaw);
+        expect(nextNational).toBe(full.slice(0, i + 1));
+        controlledValue = `+20${nextNational}`;
+        expect(extractEgyptianNational10(controlledValue)).toBe(full.slice(0, i + 1));
+      }
+      expect(controlledValue).toBe(`+20${full}`);
+    }
+
+    expect(extractEgyptianNational10('+20 11 1234 5678')).toBe('1112345678');
+    expect(extractEgyptianNational10('+20 015 1234 5678')).toBe('1512345678');
+    const arabicDigits = validateEgyptianMobile('٠١٠١٢٣٤٥٦٧٨');
+    expect(arabicDigits.valid).toBe(true);
+    expect(arabicDigits.e164).toBe('+201012345678');
+  });
+
+  it('accepts national (10/11/12/15), local (010/011/012/015), and 020/0020/+20/20 patterns', () => {
+    const validNumbers = [
+      '1012345678',
+      '1112345678',
+      '1212345678',
+      '1512345678',
+      '01012345678',
+      '01112345678',
+      '01212345678',
+      '01512345678',
+      '0201012345678',
+      '0201112345678',
+      '0201212345678',
+      '0201512345678',
+      '02001112345678',
+      '00201112345678',
+      '+201112345678',
+      '201112345678',
+    ];
+    for (const num of validNumbers) {
+      expect(EGYPT_MOBILE_ACCEPTED_REGEX.test(num)).toBe(true);
+      const res = validateEgyptianMobile(num);
+      expect(res.valid).toBe(true);
+      expect(res.national10).toHaveLength(10);
+    }
+
+    // Spaced 020 copy-paste format
+    const spaced020 = validateEgyptianMobile('020 11 1234 5678');
+    expect(spaced020.valid).toBe(true);
+    expect(spaced020.e164).toBe('+201112345678');
+
+    const invalidNumbers = ['0201912345678', '0205512345678', '01912345678', '0212345678'];
+    for (const bad of invalidNumbers) {
+      expect(EGYPT_MOBILE_ACCEPTED_REGEX.test(bad)).toBe(false);
+    }
+    const invalid020 = validateEgyptianMobile('0201912345678');
+    expect(invalid020.valid).toBe(false);
+    expect(invalid020.isPrefixInvalid).toBe(true);
   });
 });

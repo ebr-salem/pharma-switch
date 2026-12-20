@@ -18,7 +18,7 @@ import {
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
 import { ApiClient, type CloudSnapshot } from '../../infrastructure/api/ApiClient';
-import { useApp } from '../context/AppContext';
+import { useApp, useSectionJumpTarget } from '../context/AppContext';
 import { t } from '../i18n/teamTranslations';
 import { MySecurityCard } from '../components/team/MySecurityCard';
 import { TeamManagementSection } from '../components/team/TeamManagementSection';
@@ -127,6 +127,12 @@ export const SettingsAuditPage: React.FC = () => {
   const [auditToDateTime, setAuditToDateTime] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const accountabilitySectionRef = useRef<HTMLDivElement | null>(null);
+  const [memberFocusSignal, setMemberFocusSignal] = useState<{
+    memberId: string;
+    nonce: number;
+  } | null>(null);
+
+  useSectionJumpTarget('settings-accountability', accountabilitySectionRef);
 
   // Server-backed pagination state for Audit Logs
   const [serverLogs, setServerLogs] = useState<AuditLogEntry[]>([]);
@@ -301,7 +307,7 @@ export const SettingsAuditPage: React.FC = () => {
 
   const handleViewMemberActivity = (memberId: string) => {
     setSelectedMemberFilter(memberId);
-    accountabilitySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setMemberFocusSignal({ memberId, nonce: Date.now() });
   };
 
   const handleExportBackup = async () => {
@@ -357,10 +363,15 @@ export const SettingsAuditPage: React.FC = () => {
       <TeamManagementSection onViewMemberActivity={handleViewMemberActivity} />
 
       {/* Employee Sales & Payment Method Accountability */}
-      <div ref={accountabilitySectionRef}>
+      <div
+        ref={accountabilitySectionRef}
+        data-testid="settings-accountability-card"
+        className="rounded-xl"
+      >
         <EmployeeAccountabilitySection
           selectedMemberId={selectedMemberFilter}
           onSelectMemberId={setSelectedMemberFilter}
+          focusSignal={memberFocusSignal}
         />
       </div>
 
@@ -409,7 +420,11 @@ export const SettingsAuditPage: React.FC = () => {
                   ))}
                 </select>
 
-                <div className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-lg text-[10px] font-extrabold">
+                <div
+                  role="tablist"
+                  aria-label={t(locale, 'تصفية سجل المراجعة', 'Audit log filter')}
+                  className="inline-flex bg-ps-recessed border border-ps-border p-1 rounded-lg text-[11px] font-extrabold"
+                >
                   {(
                     [
                       { id: 'ALL', ar: 'الكل', en: 'All' },
@@ -421,9 +436,13 @@ export const SettingsAuditPage: React.FC = () => {
                     <button
                       key={cat.id}
                       type="button"
+                      role="tab"
+                      aria-selected={auditCategory === cat.id}
                       onClick={() => setAuditCategory(cat.id)}
-                      className={`px-2 py-1 rounded-md transition-colors ${
-                        auditCategory === cat.id ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        auditCategory === cat.id
+                          ? 'bg-ps-dark text-white shadow-sm'
+                          : 'text-ps-muted hover:text-ps-navy hover:bg-white/70'
                       }`}
                     >
                       {locale === 'en' ? cat.en : cat.ar}
@@ -465,7 +484,7 @@ export const SettingsAuditPage: React.FC = () => {
                   setAuditFromDateTime('');
                   setAuditToDateTime('');
                 }}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-ps-border text-xs font-extrabold text-slate-700"
+                className="min-h-[36px] px-2.5 py-1.5 text-xs ps-link justify-center"
               >
                 {t(locale, 'مسح التاريخ', 'Clear')}
               </button>
@@ -620,7 +639,7 @@ export const SettingsAuditPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleExportBackup()}
-                className="ps-btn-navy text-xs"
+                className="ps-btn-primary text-xs"
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>{t(locale, 'تحميل نسخة احتياطية يدوية (JSON)', 'Export Backup (JSON)')}</span>

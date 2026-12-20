@@ -32,7 +32,7 @@ export async function buildApiApp(options: {
       cb(new Error('CORS origin not allowed'), false);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
   app.addHook('onSend', async (_request, reply, payload) => {

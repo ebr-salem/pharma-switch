@@ -178,21 +178,136 @@ export class AuthUseCases {
     };
   }
 
+  private async verifyUserPinWithLockout(params: {
+    pharmacyId: string;
+    isDemo: boolean;
+    userRec: {
+      user: AppUser;
+      pinHash: string | null;
+      lockedUntil: string | null;
+    };
+    pinCode: string;
+    invalidMessage: string;
+  }): Promise<void> {
+    const { pharmacyId, isDemo, userRec, pinCode, invalidMessage } = params;
+    if (userRec.lockedUntil && new Date(userRec.lockedUntil).getTime() > Date.now()) {
+      throw new TooManyRequestsError(
+        'تم قفل الرمز مؤقتاً بسبب محاولات خاطئة متكررة. حاول بعد بضع دقائق.',
+        'PIN_LOCKED'
+      );
+    }
+
+    const cleanPin = pinCode.trim();
+    let pinValid = false;
+    if (userRec.pinHash) {
+      pinValid = verifyPassword(cleanPin, userRec.pinHash);
+    } else if (isDemo && userRec.user.pinCode) {
+      pinValid = userRec.user.pinCode === cleanPin;
+    } else {
+      throw new BadRequestError(
+        'لم يتم إعداد رمز دخول سريع (PIN) لهذا الحساب بعد. يرجى تفعيل رابط الدعوة أولاً.'
+      );
+    }
+
+    if (!pinValid) {
+      const nowIso = new Date().toISOString();
+      const lockoutLog: AuditLogEntry = {
+        id: randomUUID(),
+        pharmacyId,
+        action: 'USER_LOCKED_OUT',
+        entityType: 'AppUser',
+        entityId: userRec.user.id,
+        summary: `قفل رمز الدخول مؤقتاً للمستخدم "${userRec.user.name}" بعد 5 محاولات خاطئة`,
+        userId: 'system',
+        userName: 'System Security',
+        actorType: 'SYSTEM',
+        result: 'DENIED',
+        source: 'SERVER',
+        createdAt: nowIso,
+        receivedAt: nowIso,
+      };
+      const attempt = await this.repo.recordPinAttemptResult({
+        pharmacyId,
+        userId: userRec.user.id,
+        success: false,
+        maxAttempts: 5,
+        lockDurationMs: 5 * 60 * 1000,
+        lockoutAuditLog: lockoutLog,
+      });
+      if (attempt.lockedUntil) {
+        throw new TooManyRequestsError(
+          'تم قفل الرمز مؤقتاً لمدة 5 دقائق بسبب محاولات خاطئة متكررة.',
+          'PIN_LOCKED'
+        );
+      }
+      throw new UnauthorizedError(invalidMessage);
+    }
+
+    await this.repo.recordPinAttemptResult({
+      pharmacyId,
+      userId: userRec.user.id,
+      success: true,
+    });
+  }
+
   async loginPharmacy(input: {
     phone: string;
-    password: string;
+    password?: string;
     username?: string;
+    memberPhone?: string;
+    pinCode?: string;
   }): Promise<AuthSessionResult> {
     const found = await this.repo.findPharmacyByPhone(input.phone.trim());
     if (!found) {
-      throw new UnauthorizedError('رقم الهاتف أو كلمة المرور غير صحيحة.');
+      throw new UnauthorizedError('رقم الهاتف أو بيانات الدخول غير صحيحة.');
+    }
+
+    const cleanMemberPhone = input.memberPhone?.trim();
+    if (cleanMemberPhone) {
+      const cleanPin = input.pinCode?.trim() ?? '';
+      if (!cleanPin) {
+        throw new UnauthorizedError('يرجى إدخال رمز الـ PIN.');
+      }
+      let userRec = await this.repo.findUserAuthRecordByPhone(found.pharmacy.id, cleanMemberPhone);
+      if (!userRec) {
+        const memCheck = validateEgyptianMobile(cleanMemberPhone);
+        const phCheck = validateEgyptianMobile(found.pharmacy.phone);
+        if (memCheck.valid && phCheck.valid && memCheck.e164 === phCheck.e164) {
+          userRec = await this.repo.findPrimaryOwnerAuthRecord(found.pharmacy.id);
+        }
+      }
+      if (!userRec) {
+        throw new UnauthorizedError('رقم موبايل الموظف أو رمز الـ PIN غير صحيح.');
+      }
+      if (!isMemberActive(userRec.user)) {
+        throw new ForbiddenError(
+          'تم إيقاف هذا الحساب. يرجى التواصل مع إدارة الصيدلية.',
+          'USER_SUSPENDED'
+        );
+      }
+      await this.verifyUserPinWithLockout({
+        pharmacyId: found.pharmacy.id,
+        isDemo: Boolean(found.pharmacy.isDemo),
+        userRec,
+        pinCode: cleanPin,
+        invalidMessage: 'رقم موبايل الموظف أو رمز الـ PIN غير صحيح.',
+      });
+      const sessionMode: 'TERMINAL' | 'PERSONAL' =
+        userRec.user.role === 'OWNER' ? 'TERMINAL' : 'PERSONAL';
+      const fullSnapshot = await this.repo.getPharmacySnapshot(found.pharmacy.id);
+      return {
+        snapshot: scopeSnapshotForViewer(fullSnapshot, userRec.user, sessionMode),
+        activeUser: sanitizeUserForClient(userRec.user, Boolean(found.pharmacy.isDemo)),
+        sessionVersion: userRec.sessionVersion,
+        sessionMode,
+      };
     }
 
     const cleanUsername = input.username?.trim();
     if (cleanUsername) {
-      // Individual team member personal login
+      // Individual team member personal login (legacy username + password or username + PIN)
       const userRec = await this.repo.findUserAuthRecordByUsername(found.pharmacy.id, cleanUsername);
-      if (!userRec || !userRec.passwordHash || !verifyPassword(input.password, userRec.passwordHash)) {
+      if (!userRec) {
         throw new UnauthorizedError('بيانات الدخول غير صحيحة.');
       }
       if (!isMemberActive(userRec.user)) {
@@ -200,6 +315,21 @@ export class AuthUseCases {
           'تم إيقاف هذا الحساب. يرجى التواصل مع إدارة الصيدلية.',
           'USER_SUSPENDED'
         );
+      }
+      if (input.password) {
+        if (!userRec.passwordHash || !verifyPassword(input.password, userRec.passwordHash)) {
+          throw new UnauthorizedError('بيانات الدخول غير صحيحة.');
+        }
+      } else if (input.pinCode?.trim()) {
+        await this.verifyUserPinWithLockout({
+          pharmacyId: found.pharmacy.id,
+          isDemo: Boolean(found.pharmacy.isDemo),
+          userRec,
+          pinCode: input.pinCode.trim(),
+          invalidMessage: 'بيانات الدخول غير صحيحة.',
+        });
+      } else {
+        throw new UnauthorizedError('بيانات الدخول غير صحيحة.');
       }
       const fullSnapshot = await this.repo.getPharmacySnapshot(found.pharmacy.id);
       return {
@@ -211,7 +341,7 @@ export class AuthUseCases {
     }
 
     // Owner terminal login
-    if (!verifyPassword(input.password, found.passwordHash)) {
+    if (!input.password || !verifyPassword(input.password, found.passwordHash)) {
       throw new UnauthorizedError('رقم الهاتف أو كلمة المرور غير صحيحة.');
     }
     const ownerRec = await this.repo.findPrimaryOwnerAuthRecord(found.pharmacy.id);
@@ -301,10 +431,11 @@ export class AuthUseCases {
   async activateInvite(input: {
     phone: string;
     inviteCode: string;
-    password: string;
+    password?: string;
     pinCode: string;
   }): Promise<AuthSessionResult> {
-    if (input.password.length < 6) {
+    const cleanPassword = input.password?.trim() ?? '';
+    if (cleanPassword.length > 0 && cleanPassword.length < 6) {
       throw new BadRequestError('كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام.');
     }
     const pinCheck = validatePinFormat(input.pinCode);
@@ -361,7 +492,9 @@ export class AuthUseCases {
         action: 'USER_PIN_CHANGED',
         entityType: 'AppUser',
         entityId: updatedUser.id,
-        summary: `إعداد كلمة المرور ورمز الدخول السريع للحساب "${updatedUser.name}"`,
+        summary: cleanPassword
+          ? `إعداد رمز الدخول السريع (PIN) وكلمة المرور للحساب "${updatedUser.name}"`
+          : `إعداد رمز الدخول السريع (PIN) للحساب "${updatedUser.name}"`,
         userId: updatedUser.id,
         userName: updatedUser.name,
         actorType: 'USER',
@@ -378,7 +511,7 @@ export class AuthUseCases {
       user: updatedUser,
       pinHash: hashPassword(cleanPin),
       pinProofKey: proofKey,
-      passwordHash: hashPassword(input.password),
+      passwordHash: cleanPassword ? hashPassword(cleanPassword) : undefined,
       inviteTokenHash: null,
       inviteExpiresAt: null,
       bumpSessionVersion: true,

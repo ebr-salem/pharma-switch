@@ -4,11 +4,24 @@
  *   10xxxxxxxx (Vodafone), 11xxxxxxxx (Etisalat/e&), 12xxxxxxxx (Orange), 15xxxxxxxx (WE)
  */
 export const EGYPT_MOBILE_NATIONAL_REGEX = /^1[0125]\d{8}$/;
+export const EGYPT_MOBILE_ACCEPTED_REGEX = /^(?:(?:\+|00?)?20)?0?1[0125]\d{8}$/;
+
+function normalizeArabicDigits(raw: string): string {
+  return raw
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
 
 export function extractEgyptianNational10(raw: string): string {
-  let digits = (raw ?? '').replace(/\D/g, '');
-  if (digits.startsWith('0020')) {
+  const normalized = normalizeArabicDigits(raw ?? '').trim();
+  const hasExplicitPlus20 = /^\+\s*20/.test(normalized);
+  let digits = normalized.replace(/\D/g, '');
+  if (hasExplicitPlus20) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith('0020')) {
     digits = digits.slice(4);
+  } else if (digits.startsWith('020')) {
+    digits = digits.slice(3);
   } else if (digits.startsWith('20') && digits.length > 10) {
     digits = digits.slice(2);
   }

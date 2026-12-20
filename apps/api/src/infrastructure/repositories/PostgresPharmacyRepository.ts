@@ -1259,6 +1259,41 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     return this.mapUserAuthRow(res.rows[0], Boolean(res.rows[0].is_demo));
   }
 
+  async findUserAuthRecordByPhone(
+    pharmacyId: string,
+    phone: string
+  ): Promise<StoredUserAuthRecord | null> {
+    const clean = phone.trim();
+    const egCheck = validateEgyptianMobile(clean);
+    const res = egCheck.valid
+      ? await this.pool.query(
+          `SELECT u.id, u.pharmacy_id, u.data, u.role, u.status, u.username,
+                  u.pin_hash, u.pin_proof_key, u.password_hash, u.invite_token_hash,
+                  u.invite_expires_at, u.session_version, u.failed_pin_attempts, u.locked_until,
+                  p.is_demo
+           FROM app_users u
+           JOIN pharmacies p ON p.id = u.pharmacy_id
+           WHERE u.pharmacy_id = $1 AND (u.data->>'phone') = ANY($2::text[])
+           ORDER BY (u.status = 'ACTIVE') DESC
+           LIMIT 1`,
+          [pharmacyId, [clean, egCheck.e164, egCheck.local11, egCheck.whatsapp, egCheck.national10]]
+        )
+      : await this.pool.query(
+          `SELECT u.id, u.pharmacy_id, u.data, u.role, u.status, u.username,
+                  u.pin_hash, u.pin_proof_key, u.password_hash, u.invite_token_hash,
+                  u.invite_expires_at, u.session_version, u.failed_pin_attempts, u.locked_until,
+                  p.is_demo
+           FROM app_users u
+           JOIN pharmacies p ON p.id = u.pharmacy_id
+           WHERE u.pharmacy_id = $1 AND (u.data->>'phone') = $2
+           ORDER BY (u.status = 'ACTIVE') DESC
+           LIMIT 1`,
+          [pharmacyId, clean]
+        );
+    if (res.rowCount === 0) return null;
+    return this.mapUserAuthRow(res.rows[0], Boolean(res.rows[0].is_demo));
+  }
+
   async findUserByInviteHash(
     pharmacyId: string,
     inviteTokenHash: string

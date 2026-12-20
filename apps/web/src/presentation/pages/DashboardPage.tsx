@@ -27,7 +27,7 @@ import { BidiText } from '../components/BidiText';
 import { formatMoney, t } from '../i18n/teamTranslations';
 
 export const DashboardPage: React.FC = () => {
-  const { activePharmacy, activeUser, pharmacyUsers, setActiveTab, locale } = useApp();
+  const { activePharmacy, activeUser, pharmacyUsers, jumpToSection, locale } = useApp();
 
   const products =
     useLiveQuery(async () => {
@@ -218,8 +218,8 @@ export const DashboardPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setActiveTab('inventory')}
-              className="text-xs font-extrabold text-brand-700 hover:text-brand-900 inline-flex items-center gap-1 transition-colors"
+              onClick={() => jumpToSection('inventory', 'inventory-alerts-section')}
+              className="text-xs ps-link"
             >
               <span>{t(locale, 'مراجعة الأصناف في المخزن', 'Review in Inventory')}</span>
               <NavArrow className="w-3.5 h-3.5 shrink-0" />
@@ -270,7 +270,7 @@ export const DashboardPage: React.FC = () => {
             </h3>
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => jumpToSection('settings', 'settings-accountability')}
               className="px-3 py-1.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-xs font-extrabold transition-colors shrink-0"
             >
               {t(locale, 'التقرير الكامل والفريق', 'Full Report & Team')}
@@ -356,7 +356,7 @@ export const DashboardPage: React.FC = () => {
             </h3>
             <button
               type="button"
-              onClick={() => setActiveTab('purchases')}
+              onClick={() => jumpToSection('purchases', 'purchases-new-invoice')}
               className="px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold transition-colors shrink-0"
             >
               + {t(locale, 'طلب فاتورة', 'Order')}

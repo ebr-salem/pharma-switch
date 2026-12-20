@@ -1,23 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  Award,
+  BadgePercent,
   Camera,
   Check,
   FileText,
   Gift,
-  MessageCircle,
   Phone,
   Plus,
   Search,
   Trash2,
+  TrendingUp,
   Truck,
   Wallet,
   X,
 } from 'lucide-react';
 import {
+  buildSearchableViewForPharmacyProduct,
   calculatePurchaseLineCost,
+  computeSupplierIntelligenceReport,
+  hasAnyPermission,
   hasPermission,
+  normalizeDrugSearchText,
   roundMoney,
+  scoreCatalogItemForQuery,
   type Product,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
@@ -26,8 +33,11 @@ import {
   type PurchaseDraftItem,
 } from '../../application/OfflinePharmacyService';
 import { CameraScannerModal } from '../components/CameraScannerModal';
-import { useApp } from '../context/AppContext';
-import { t } from '../i18n/teamTranslations';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { BidiText } from '../components/BidiText';
+import { ActionTooltip, IconActionButton } from '../components/ActionControls';
+import { useApp, useSectionJumpTarget } from '../context/AppContext';
+import { formatMoney, t } from '../i18n/teamTranslations';
 
 function defaultExpiryOneYearAhead(): string {
   const d = new Date();
@@ -37,14 +47,21 @@ function defaultExpiryOneYearAhead(): string {
 
 export const PurchasesPage: React.FC = () => {
   const { activePharmacy, activeUser, showToast, locale } = useApp();
+  const newInvoiceRef = useRef<HTMLDivElement | null>(null);
   const currencyLabel = t(locale, 'ج.م', 'EGP');
   const currencyShort = t(locale, 'ج', 'EGP');
   const canCreatePurchase = activeUser ? hasPermission(activeUser, 'PURCHASE_CREATE') : false;
   const canEditPrice = activeUser ? hasPermission(activeUser, 'PURCHASE_EDIT_PRICE') : false;
   const canManageSuppliers = activeUser ? hasPermission(activeUser, 'SUPPLIERS_MANAGE') : false;
+  const canSeeCostAnalytics = activeUser
+    ? hasAnyPermission(activeUser, ['VIEW_PROFIT_NUMBERS', 'PURCHASE_CREATE'])
+    : false;
   const [subTab, setSubTab] = useState<'new' | 'suppliers' | 'history'>(
     canCreatePurchase ? 'new' : 'suppliers'
   );
+  useSectionJumpTarget('purchases-new-invoice', newInvoiceRef, () => {
+    if (canCreatePurchase) setSubTab('new');
+  });
 
   const suppliers =
     useLiveQuery(async () => {
@@ -65,6 +82,12 @@ export const PurchasesPage: React.FC = () => {
       return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }, [activePharmacy?.id]) ?? [];
 
+  const batches =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.batches.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
+
   // Invoice Header State
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -73,6 +96,10 @@ export const PurchasesPage: React.FC = () => {
   const [paidAmount, setPaidAmount] = useState<string>('');
   const [drugQuery, setDrugQuery] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+
+  // History Filters (Supplier & Medicine Comparison)
+  const [historySupplierFilter, setHistorySupplierFilter] = useState<string>('ALL');
+  const [historySearchQuery, setHistorySearchQuery] = useState<string>('');
 
   // Add Supplier Modal
   const [showAddSupplier, setShowAddSupplier] = useState(false);
@@ -87,18 +114,134 @@ export const PurchasesPage: React.FC = () => {
 
   const activeSupplierId = selectedSupplierId || suppliers[0]?.id || '';
 
+  const productSearchViews = useMemo(
+    () =>
+      products.map((p) => ({
+        product: p,
+        view: buildSearchableViewForPharmacyProduct(p),
+      })),
+    [products]
+  );
+
+  const supplierIntel = useMemo(
+    () =>
+      computeSupplierIntelligenceReport({
+        suppliers,
+        products,
+        batches,
+        purchases,
+      }),
+    [suppliers, products, batches, purchases]
+  );
+
+  const perfBySupplierId = useMemo(
+    () => new Map(supplierIntel.suppliers.map((s) => [s.supplierId, s])),
+    [supplierIntel]
+  );
+
   const matchingDrugs = useMemo(() => {
-    const q = drugQuery.trim().toLowerCase();
+    const q = drugQuery.trim();
     if (!q) return [];
-    return products
+    const qLower = q.toLowerCase();
+    return productSearchViews
       .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
+        ({ product: p, view }) =>
+          p.name.toLowerCase().includes(qLower) ||
           p.barcode.includes(q) ||
-          p.activeIngredient.toLowerCase().includes(q)
+          p.activeIngredient.toLowerCase().includes(qLower) ||
+          scoreCatalogItemForQuery(q, view) !== null
       )
+      .map(({ product }) => product)
       .slice(0, 6);
-  }, [products, drugQuery]);
+  }, [productSearchViews, drugQuery]);
+
+  const matchedProductIdsForHistory = useMemo(() => {
+    const q = historySearchQuery.trim();
+    if (!q) return new Set<string>();
+    const qLower = q.toLowerCase();
+    const ids = new Set<string>();
+    for (const { product: p, view } of productSearchViews) {
+      if (
+        p.name.toLowerCase().includes(qLower) ||
+        p.barcode.includes(q) ||
+        p.activeIngredient.toLowerCase().includes(qLower) ||
+        scoreCatalogItemForQuery(q, view) !== null
+      ) {
+        ids.add(p.id);
+      }
+    }
+    return ids;
+  }, [productSearchViews, historySearchQuery]);
+
+  const filteredPurchases = useMemo(() => {
+    const qNorm = normalizeDrugSearchText(historySearchQuery);
+    const qLower = historySearchQuery.trim().toLowerCase();
+    return purchases.filter((pur) => {
+      if (historySupplierFilter !== 'ALL' && pur.supplierId !== historySupplierFilter) {
+        return false;
+      }
+      if (!qLower) return true;
+      if (pur.invoiceNumber.toLowerCase().includes(qLower)) return true;
+      if (pur.supplierName.toLowerCase().includes(qLower)) return true;
+      if (qNorm && normalizeDrugSearchText(pur.supplierName).includes(qNorm)) return true;
+      return pur.items.some(
+        (item) =>
+          matchedProductIdsForHistory.has(item.productId) ||
+          item.productName.toLowerCase().includes(qLower) ||
+          (qNorm && normalizeDrugSearchText(item.productName).includes(qNorm))
+      );
+    });
+  }, [purchases, historySupplierFilter, historySearchQuery, matchedProductIdsForHistory]);
+
+  const filteredSupplierStats = useMemo(() => {
+    let totalCost = 0;
+    let totalPaid = 0;
+    let totalRemaining = 0;
+    let totalBoxes = 0;
+    let totalBonus = 0;
+    let totalRetail = 0;
+    let count = 0;
+
+    for (const pur of filteredPurchases) {
+      const isRet = Boolean(pur.isReturn) || pur.status === 'RETURNED';
+      const sign = isRet ? -1 : 1;
+      if (!isRet) count += 1;
+      totalCost += sign * (pur.subtotalCost || 0);
+      totalPaid += sign * (pur.paidAmount || 0);
+      totalRemaining += sign * (pur.remainingAmount || 0);
+      for (const item of pur.items) {
+        const boxes = (item.receivedBoxes || 0) + (item.bonusBoxes || 0);
+        totalBoxes += sign * boxes;
+        totalBonus += sign * (item.bonusBoxes || 0);
+        totalRetail += sign * (boxes * (item.publicPricePerBox || 0));
+      }
+    }
+
+    const estProfit = roundMoney(Math.max(0, totalRetail - totalCost));
+    return {
+      invoicesCount: count,
+      totalCost: roundMoney(Math.max(0, totalCost)),
+      totalPaid: roundMoney(Math.max(0, totalPaid)),
+      totalRemaining: roundMoney(Math.max(0, totalRemaining)),
+      totalBoxes: Math.max(0, totalBoxes),
+      totalBonus: Math.max(0, totalBonus),
+      estProfit,
+    };
+  }, [filteredPurchases]);
+
+  const medicineComparisonsForQuery = useMemo(() => {
+    if (!canSeeCostAnalytics) return [];
+    if (historySearchQuery.trim().length < 2) return [];
+    const list = [];
+    for (const pid of matchedProductIdsForHistory) {
+      const comp = supplierIntel.productComparisons[pid];
+      if (comp && comp.offers.length > 0) {
+        list.push(comp);
+        if (list.length >= 3) break;
+      }
+    }
+    return list;
+  }, [canSeeCostAnalytics, historySearchQuery, matchedProductIdsForHistory, supplierIntel]);
 
   const addProductToInvoice = (product: Product) => {
     setLines((prev) => {
@@ -244,7 +387,7 @@ export const PurchasesPage: React.FC = () => {
                 onClick={() => setSubTab(tab.id)}
                 className={`relative min-h-[46px] px-2 sm:px-4 py-2 transition-colors truncate ps-num ${
                   active
-                    ? 'bg-white text-brand-800'
+                    ? 'bg-white text-brand-900 font-black shadow-sm'
                     : 'text-ps-muted hover:text-ps-navy hover:bg-slate-100/80'
                 }`}
               >
@@ -264,7 +407,11 @@ export const PurchasesPage: React.FC = () => {
       {subTab === 'new' && (
         <form onSubmit={handleSavePurchase} className="space-y-4">
           {/* Header Carton Card */}
-          <div className="ps-card overflow-hidden">
+          <div
+            ref={newInvoiceRef}
+            data-testid="purchases-new-invoice"
+            className="ps-card overflow-hidden"
+          >
             <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <Truck className="w-4 h-4 text-brand-400 shrink-0" />
@@ -462,14 +609,12 @@ export const PurchasesPage: React.FC = () => {
                           {line.productName}
                         </span>
                       </div>
-                      <button
-                        type="button"
+                      <IconActionButton
+                        variant="danger"
+                        label={t(locale, 'حذف الصنف من الفاتورة', 'Remove item')}
+                        icon={<Trash2 className="w-4 h-4" />}
                         onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label={t(locale, 'حذف السطر', 'Remove line')}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-ps-muted hover:text-red-700 hover:bg-red-50 transition-colors shrink-0"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
 
                     <div className="p-4 space-y-3.5">
@@ -594,13 +739,76 @@ export const PurchasesPage: React.FC = () => {
                         </div>
                         <div className="font-extrabold text-emerald-900">
                           {t(locale, 'ربح العلبة:', 'Profit/box:')} {calc.expectedProfitPerBox}{' '}
-                          {currencyShort} ({calc.realProfitMarginPct}%) •{' '}
+                          {currencyShort} (<bdi dir="ltr">{calc.realProfitMarginPct}%</bdi>) •{' '}
                           {t(locale, 'الإجمالي:', 'Line:')}{' '}
                           <span className="text-ps-navy text-sm font-black">
                             {calc.lineTotalCost} {currencyLabel}
                           </span>
                         </div>
                       </div>
+
+                      {/* Live Historical Best-Price Comparison Strip */}
+                      {canSeeCostAnalytics &&
+                        (() => {
+                          const best =
+                            supplierIntel.productComparisons[line.productId]?.cheapestOffer;
+                          if (!best || best.bestNetCostPerBox <= 0) return null;
+                          const diff = roundMoney(calc.netCostPerBox - best.bestNetCostPerBox);
+                          const isWorse = diff > 0.05;
+                          const isBetter = diff < -0.05;
+                          return (
+                            <div
+                              className={`rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ps-num border ${
+                                isWorse
+                                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                  : isBetter
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                                    : 'bg-ps-recessed border-ps-border text-ps-navy'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <BadgePercent
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isWorse
+                                      ? 'text-amber-700'
+                                      : isBetter
+                                        ? 'text-emerald-700'
+                                        : 'text-brand-700'
+                                  }`}
+                                />
+                                <span>
+                                  {t(locale, 'أفضل صافي سابق:', 'Best prior net:')}{' '}
+                                  <strong>
+                                    {formatMoney(best.bestNetCostPerBox, locale)} {currencyShort}
+                                  </strong>{' '}
+                                  {t(locale, 'من', 'from')}{' '}
+                                  <strong>«{best.supplierName}»</strong> —{' '}
+                                  {t(locale, 'ربح', 'profit')}{' '}
+                                  {formatMoney(best.profitPerBox, locale)} {currencyShort}/
+                                  {t(locale, 'علبة', 'box')}
+                                </span>
+                              </span>
+                              {isWorse && (
+                                <span className="text-amber-900 font-black">
+                                  {t(
+                                    locale,
+                                    `أغلى بـ ${formatMoney(diff, locale)} ج/علبة`,
+                                    `${formatMoney(diff, locale)} EGP higher/box`
+                                  )}
+                                </span>
+                              )}
+                              {isBetter && (
+                                <span className="text-emerald-800 font-black">
+                                  {t(
+                                    locale,
+                                    `أوفر بـ ${formatMoney(Math.abs(diff), locale)} ج/علبة!`,
+                                    `Saves ${formatMoney(Math.abs(diff), locale)} EGP/box!`
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                     </div>
                   </div>
                 );
@@ -693,97 +901,508 @@ export const PurchasesPage: React.FC = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {suppliers.map((sup) => (
-              <div key={sup.id} className="ps-card overflow-hidden flex flex-col justify-between">
-                <div className="p-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="font-extrabold text-base text-ps-navy truncate">{sup.name}</h3>
-                    <p className="text-xs text-ps-muted font-semibold mt-0.5">
-                      {t(locale, 'المندوب:', 'Rep:')}{' '}
-                      {sup.representativeName || t(locale, 'غير محدد', 'Not set')} •{' '}
-                      {t(locale, 'السداد:', 'Terms:')}{' '}
-                      {sup.paymentTermsDays === 0
-                        ? t(locale, 'نقدي', 'Cash')
-                        : `${sup.paymentTermsDays} ${t(locale, 'يوم', 'days')}`}
-                    </p>
-                  </div>
+          {/* Supplier Performance & Price Intelligence Summary Panel */}
+          {canSeeCostAnalytics && supplierIntel.grandTotalNetSpend > 0 && (
+            <div className="ps-card overflow-hidden">
+              <div className="px-4 py-2.5 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TrendingUp className="w-4 h-4 text-brand-400 shrink-0" />
+                  <h3 className="font-extrabold text-sm">
+                    {t(
+                      locale,
+                      'إحصائيات ومقارنة أداء الموردين',
+                      'Supplier Performance & Price Intelligence'
+                    )}
+                  </h3>
+                </div>
+                <span className="ps-stamp-dark ps-num">
+                  {supplierIntel.suppliers.filter((s) => s.totalBoxesSupplied > 0).length}{' '}
+                  {t(locale, 'موردين نشطين', 'active')}
+                </span>
+              </div>
+              <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
-                  <div className="text-end shrink-0 ps-num">
-                    <div className="text-[11px] text-ps-muted font-bold">
-                      {t(locale, 'المديونية المستحقة', 'Balance Due')}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:rtl:divide-x-reverse divide-ps-border bg-white">
+                {/* 1. Top Supplier by Volume */}
+                <div className="p-3.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-ps-muted">
+                    <Truck className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                    <span>{t(locale, 'أعلى مورد توريداً', 'Top Supplier (Volume)')}</span>
+                  </div>
+                  <div className="font-extrabold text-sm text-ps-navy truncate">
+                    {supplierIntel.topSupplierByVolume?.supplierName || '—'}
+                  </div>
+                  {supplierIntel.topSupplierByVolume && (
+                    <div className="text-xs font-bold text-brand-800 ps-num">
+                      {formatMoney(supplierIntel.topSupplierByVolume.totalNetSpend, locale)}{' '}
+                      {currencyLabel} (
+                      <bdi dir="ltr">{supplierIntel.topSupplierByVolume.spendSharePct}%</bdi>)
                     </div>
-                    <div
-                      className={`text-xl font-black leading-tight ${
-                        sup.balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {sup.balanceDue}{' '}
-                      <span className="text-xs font-bold">{currencyLabel}</span>
+                  )}
+                  {supplierIntel.topSupplierByVolume && (
+                    <div className="text-[11px] text-ps-muted font-semibold ps-num">
+                      {formatMoney(supplierIntel.topSupplierByVolume.totalBoxesSupplied, locale)}{' '}
+                      {t(locale, 'علبة', 'boxes')} •{' '}
+                      {supplierIntel.topSupplierByVolume.distinctProductsCount}{' '}
+                      {t(locale, 'أصناف', 'items')}
                     </div>
+                  )}
+                </div>
+
+                {/* 2. Cheapest / Most Cost-Effective Supplier */}
+                <div className="p-3.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-ps-muted">
+                    <BadgePercent className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>{t(locale, 'أرخص / أوفر مورد فعلياً', 'Best Net Cost / Savings')}</span>
+                  </div>
+                  <div className="font-extrabold text-sm text-ps-navy truncate">
+                    {supplierIntel.cheapestSupplier?.supplierName || '—'}
+                  </div>
+                  {supplierIntel.cheapestSupplier && (
+                    <div className="text-xs font-black text-emerald-800 ps-num">
+                      {t(locale, 'متوسط خصم فعلي:', 'Eff. savings:')}{' '}
+                      <bdi dir="ltr">
+                        {supplierIntel.cheapestSupplier.weightedEffectiveSavingsPct}%
+                      </bdi>
+                    </div>
+                  )}
+                  {supplierIntel.cheapestSupplier && (
+                    <div className="text-[11px] text-ps-muted font-semibold ps-num">
+                      {supplierIntel.cheapestSupplier.cheapestProductWinsCount > 0
+                        ? t(
+                            locale,
+                            `الأرخص في ${supplierIntel.cheapestSupplier.cheapestProductWinsCount} صنف مشترك`,
+                            `Lowest on ${supplierIntel.cheapestSupplier.cheapestProductWinsCount} shared item(s)`
+                          )
+                        : t(
+                            locale,
+                            'شامل الخصم والبونص عن سعر الجمهور',
+                            'Includes discount & bonus off public price'
+                          )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Top Free Bonus Supplier */}
+                <div className="p-3.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-ps-muted">
+                    <Gift className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>{t(locale, 'أكثر مورد في البونص', 'Top Free Bonus')}</span>
+                  </div>
+                  <div className="font-extrabold text-sm text-ps-navy truncate">
+                    {supplierIntel.topBonusSupplier?.supplierName || '—'}
+                  </div>
+                  <div className="text-xs font-bold text-emerald-800 ps-num">
+                    {supplierIntel.topBonusSupplier
+                      ? t(
+                          locale,
+                          `${formatMoney(supplierIntel.topBonusSupplier.totalBonusBoxes, locale)} علبة بونص مجاني`,
+                          `${formatMoney(supplierIntel.topBonusSupplier.totalBonusBoxes, locale)} free bonus boxes`
+                        )
+                      : t(locale, 'لا يوجد بونص مسجل بعد', 'No bonus boxes yet')}
+                  </div>
+                  <div className="text-[11px] text-ps-muted font-semibold ps-num">
+                    {t(locale, 'إجمالي البونص الكلي:', 'Total bonus:')}{' '}
+                    {formatMoney(supplierIntel.grandTotalBonusBoxes, locale)}{' '}
+                    {t(locale, 'علبة', 'boxes')}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-ps-recessed border-t border-ps-border">
-                  {sup.phone && (
-                    <a
-                      href={`tel:${sup.phone}`}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-ps-strong text-ps-navy text-xs font-extrabold flex items-center gap-1.5 transition-colors"
-                    >
-                      <Phone className="w-3.5 h-3.5 text-brand-700 shrink-0" />
-                      <span>{t(locale, 'اتصال', 'Call')}</span>
-                    </a>
+                {/* 4. Expected Gross Profit from Supplies */}
+                <div className="p-3.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-ps-muted">
+                    <Award className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                    <span>{t(locale, 'الربح المتوقع من التوريدات', 'Est. Supply Profit')}</span>
+                  </div>
+                  <div className="font-black text-sm text-ps-navy ps-num">
+                    {formatMoney(supplierIntel.grandEstimatedGrossProfit, locale)}{' '}
+                    <span className="text-xs font-bold">{currencyLabel}</span>
+                  </div>
+                  {supplierIntel.topProfitSupplier && (
+                    <div className="text-xs font-bold text-brand-800 truncate">
+                      {t(locale, 'الأعلى ربحية:', 'Top profit:')}{' '}
+                      {supplierIntel.topProfitSupplier.supplierName}
+                    </div>
                   )}
-                  {sup.whatsapp && (
-                    <a
-                      href={`https://wa.me/${sup.whatsapp.replace(/[^0-9]/g, '')}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t(locale, 'واتساب نواقص', 'WhatsApp')}</span>
-                    </a>
+                  <div className="text-[11px] text-ps-muted font-semibold ps-num">
+                    {t(locale, 'إجمالي المشتريات:', 'Total spend:')}{' '}
+                    {formatMoney(supplierIntel.grandTotalNetSpend, locale)} {currencyShort}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {suppliers.map((sup) => {
+              const perf = perfBySupplierId.get(sup.id);
+              const isCheapest =
+                canSeeCostAnalytics &&
+                supplierIntel.cheapestSupplier?.supplierId === sup.id &&
+                (perf?.totalBoxesSupplied ?? 0) > 0;
+              const isTopVolume =
+                canSeeCostAnalytics &&
+                supplierIntel.topSupplierByVolume?.supplierId === sup.id &&
+                (perf?.totalNetSpend ?? 0) > 0;
+
+              return (
+                <div key={sup.id} className="ps-card overflow-hidden flex flex-col justify-between">
+                  <div className="p-4 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="font-extrabold text-base text-ps-navy truncate">
+                          {sup.name}
+                        </h3>
+                        {isCheapest && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-300 text-[10px] font-extrabold whitespace-nowrap">
+                            {t(locale, 'الأوفر سعراً', 'Lowest Net Cost')}
+                          </span>
+                        )}
+                        {isTopVolume && (
+                          <span className="px-1.5 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[10px] font-extrabold whitespace-nowrap">
+                            {t(locale, 'الأعلى توريداً', 'Top Volume')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-ps-muted font-semibold">
+                        {t(locale, 'المندوب:', 'Rep:')}{' '}
+                        {sup.representativeName || t(locale, 'غير محدد', 'Not set')} •{' '}
+                        {t(locale, 'السداد:', 'Terms:')}{' '}
+                        {sup.paymentTermsDays === 0
+                          ? t(locale, 'نقدي', 'Cash')
+                          : `${sup.paymentTermsDays} ${t(locale, 'يوم', 'days')}`}
+                      </p>
+                    </div>
+
+                    <div className="text-end shrink-0 ps-num">
+                      <div className="text-[11px] text-ps-muted font-bold">
+                        {t(locale, 'المديونية المستحقة', 'Balance Due')}
+                      </div>
+                      <div
+                        className={`text-xl font-black leading-tight ${
+                          sup.balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatMoney(sup.balanceDue, locale)}{' '}
+                        <span className="text-xs font-bold">{currencyLabel}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Per-Supplier Supply & Discount Metrics Strip */}
+                  {canSeeCostAnalytics && perf && (perf.totalBoxesSupplied > 0 || perf.invoicesCount > 0) && (
+                    <div className="px-4 py-2.5 border-t border-ps-border bg-white grid grid-cols-3 gap-2 text-xs ps-num">
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-ps-muted font-bold">
+                          {t(locale, 'المسحوبات', 'Purchases')}
+                        </div>
+                        <div className="font-extrabold text-ps-navy truncate">
+                          {formatMoney(perf.totalNetSpend, locale)} {currencyShort}
+                        </div>
+                        <div className="text-[10px] text-ps-muted font-semibold">
+                          {perf.distinctProductsCount} {t(locale, 'أصناف', 'items')}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-ps-muted font-bold">
+                          {t(locale, 'الخصم الفعلي', 'Eff. Discount')}
+                        </div>
+                        <div className="font-black text-emerald-800">
+                          <bdi dir="ltr">{perf.weightedEffectiveSavingsPct}%</bdi>
+                        </div>
+                        <div className="text-[10px] text-ps-muted font-semibold">
+                          {perf.totalBonusBoxes > 0
+                            ? `${formatMoney(perf.totalBonusBoxes, locale)} ${t(locale, 'بونص', 'bonus')}`
+                            : `${perf.invoicesCount} ${t(locale, 'فواتير', 'inv')}`}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-ps-muted font-bold">
+                          {t(locale, 'ربح البضاعة', 'Est. Profit')}
+                        </div>
+                        <div className="font-extrabold text-brand-800 truncate">
+                          {formatMoney(perf.estimatedGrossProfit, locale)} {currencyShort}
+                        </div>
+                        <div className="text-[10px] text-ps-muted font-semibold">
+                          {formatMoney(perf.totalBoxesSupplied, locale)} {t(locale, 'علبة', 'boxes')}
+                        </div>
+                      </div>
+                    </div>
                   )}
-                  {canManageSuppliers && sup.balanceDue > 0 && (
+
+                  <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-ps-recessed border-t border-ps-border">
                     <button
                       type="button"
                       onClick={() => {
-                        setPayingSupplierId(sup.id);
-                        setPaySupplierAmt(String(sup.balanceDue));
+                        setHistorySupplierFilter(sup.id);
+                        setSubTab('history');
                       }}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold flex items-center gap-1.5 ms-auto transition-colors"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-brand-50 hover:border-brand-300 border border-ps-strong text-ps-navy text-xs font-extrabold flex items-center gap-1.5 transition-colors"
                     >
-                      <Wallet className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t(locale, 'تسجيل سداد', 'Pay')}</span>
+                      <FileText className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                      <span>{t(locale, 'مسحوبات المورد', 'Supplies')}</span>
                     </button>
-                  )}
+                    {sup.phone && (
+                      <ActionTooltip label={t(locale, `اتصال بـ ${sup.phone}`, `Call ${sup.phone}`)}>
+                        <a
+                          href={`tel:${sup.phone}`}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-ps-strong text-ps-navy text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                          <span>{t(locale, 'اتصال', 'Call')}</span>
+                        </a>
+                      </ActionTooltip>
+                    )}
+                    {sup.whatsapp && (
+                      <ActionTooltip label={t(locale, 'إرسال قائمة النواقص على واتساب', 'Send shortages via WhatsApp')}>
+                        <a
+                          href={`https://wa.me/${sup.whatsapp.replace(/[^0-9]/g, '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                        >
+                          <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t(locale, 'واتساب نواقص', 'WhatsApp')}</span>
+                        </a>
+                      </ActionTooltip>
+                    )}
+                    {canManageSuppliers && sup.balanceDue > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayingSupplierId(sup.id);
+                          setPaySupplierAmt(String(sup.balanceDue));
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold flex items-center gap-1.5 ms-auto transition-colors"
+                      >
+                        <Wallet className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t(locale, 'تسجيل سداد', 'Pay')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* Purchase Invoices History Tab */}
       {subTab === 'history' && (
-        <div className="space-y-3">
-          {purchases.length === 0 ? (
+        <div className="space-y-3.5">
+          {/* Supplier & Medicine Comparison Filter Bar */}
+          <div className="ps-card overflow-hidden">
+            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-5">
+                <select
+                  aria-label={t(locale, 'تصفية حسب المورد', 'Filter by supplier')}
+                  value={historySupplierFilter}
+                  onChange={(e) => setHistorySupplierFilter(e.target.value)}
+                  className="ps-select bg-ps-recessed text-xs sm:text-sm"
+                >
+                  <option value="ALL">
+                    {t(locale, 'كل الموردين', 'All Suppliers')} ({purchases.length})
+                  </option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-7 relative">
+                <Search className="w-4 h-4 text-ps-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={historySearchQuery}
+                  onChange={(e) => setHistorySearchQuery(e.target.value)}
+                  placeholder={t(
+                    locale,
+                    'ابحث باسم الدواء (لمقارنة أسعاره بين الموردين) أو رقم الفاتورة...',
+                    'Search medicine name (to compare supplier prices) or invoice #...'
+                  )}
+                  className="ps-input ps-10 pe-9 bg-ps-recessed text-xs sm:text-sm"
+                />
+                {historySearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setHistorySearchQuery('')}
+                    aria-label={t(locale, 'مسح البحث', 'Clear search')}
+                    className="absolute end-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {historySupplierFilter !== 'ALL' && (
+              <div className="px-4 py-2.5 bg-ps-recessed border-t border-ps-border flex flex-wrap items-center justify-between gap-2 text-xs font-bold ps-num">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="text-ps-navy font-extrabold">
+                    {suppliers.find((s) => s.id === historySupplierFilter)?.name}
+                  </span>
+                  <span className="text-ps-muted">
+                    {filteredSupplierStats.invoicesCount} {t(locale, 'فواتير', 'inv')} •{' '}
+                    {formatMoney(filteredSupplierStats.totalBoxes, locale)}{' '}
+                    {t(locale, 'علبة', 'boxes')}
+                    {filteredSupplierStats.totalBonus > 0
+                      ? ` (${formatMoney(filteredSupplierStats.totalBonus, locale)} ${t(locale, 'بونص', 'bonus')})`
+                      : ''}
+                  </span>
+                  {canSeeCostAnalytics && (
+                    <>
+                      <span className="text-brand-800">
+                        {t(locale, 'الصافي:', 'Net:')} {formatMoney(filteredSupplierStats.totalCost, locale)}{' '}
+                        {currencyShort}
+                      </span>
+                      <span className="text-emerald-800">
+                        {t(locale, 'ربح متوقع:', 'Est. profit:')}{' '}
+                        {formatMoney(filteredSupplierStats.estProfit, locale)} {currencyShort}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHistorySupplierFilter('ALL')}
+                  className="text-brand-800 hover:underline font-extrabold"
+                >
+                  {t(locale, 'عرض الكل', 'Show all')}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Head-to-Head Medicine Price Comparison Across Suppliers */}
+          {medicineComparisonsForQuery.length > 0 && (
+            <div className="space-y-3">
+              {medicineComparisonsForQuery.map((comp) => (
+                <div key={comp.productId} className="ps-card overflow-hidden">
+                  <div className="px-4 py-2.5 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BadgePercent className="w-4 h-4 text-brand-400 shrink-0" />
+                      <h3 className="font-extrabold text-sm truncate">
+                        {t(locale, 'مقارنة أسعار الموردين:', 'Supplier Price Comparison:')}{' '}
+                        <BidiText text={comp.productName} />
+                      </h3>
+                    </div>
+                    {comp.maxSavingsPerBox > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-extrabold ps-num whitespace-nowrap">
+                        {t(
+                          locale,
+                          `يوفر حتى ${formatMoney(comp.maxSavingsPerBox, locale)} ج/علبة`,
+                          `Saves up to ${formatMoney(comp.maxSavingsPerBox, locale)} EGP/box`
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+                  <div className="divide-y divide-ps-border bg-white">
+                    {comp.offers.map((offer) => (
+                      <div
+                        key={`${offer.productId}-${offer.supplierId}`}
+                        className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ps-num ${
+                          offer.isCheapestForProduct ? 'bg-emerald-50/50' : 'bg-white'
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-extrabold text-sm text-ps-navy">
+                              {offer.supplierName}
+                            </span>
+                            {offer.isCheapestForProduct && comp.offers.length >= 2 && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-950 border border-emerald-300 text-[10px] font-black">
+                                {t(locale, 'الأرخص صافي تكلفة', 'Lowest Net Cost')}
+                              </span>
+                            )}
+                            {offer.lastInvoiceNumber && (
+                              <span className="ps-stamp bg-ps-recessed">
+                                {offer.lastInvoiceNumber}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-ps-muted font-semibold flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                            <span>
+                              {t(locale, 'جمهور:', 'Public:')}{' '}
+                              {formatMoney(offer.latestPublicPricePerBox, locale)} {currencyShort}
+                            </span>
+                            {offer.lastPharmacistDiscountPct !== null && (
+                              <span>
+                                {t(locale, 'خصم:', 'Disc:')}{' '}
+                                <bdi dir="ltr">{offer.lastPharmacistDiscountPct}%</bdi>
+                              </span>
+                            )}
+                            <span>
+                              {formatMoney(offer.totalBoxesSupplied, locale)}{' '}
+                              {t(locale, 'علبة', 'boxes')}
+                              {offer.totalBonusBoxes > 0
+                                ? ` (${formatMoney(offer.totalBonusBoxes, locale)} ${t(locale, 'بونص', 'bonus')})`
+                                : ''}
+                            </span>
+                            {offer.lastSuppliedAt && (
+                              <span>
+                                {new Date(offer.lastSuppliedAt).toLocaleDateString(
+                                  locale === 'en' ? 'en-EG' : 'ar-EG'
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                          <div className="text-start sm:text-end">
+                            <div className="text-[10px] text-ps-muted font-bold">
+                              {t(locale, 'صافي التكلفة', 'Best Net Cost')}
+                            </div>
+                            <div className="text-sm font-black text-brand-800">
+                              {formatMoney(offer.bestNetCostPerBox, locale)} {currencyLabel}
+                            </div>
+                          </div>
+                          <div className="text-start sm:text-end">
+                            <div className="text-[10px] text-ps-muted font-bold">
+                              {t(locale, 'ربح العلبة', 'Profit/box')}
+                            </div>
+                            <div className="text-sm font-black text-emerald-800">
+                              {formatMoney(offer.profitPerBox, locale)} {currencyShort}{' '}
+                              <span className="text-[11px] font-bold">
+                                (<bdi dir="ltr">{offer.effectiveMarginPct}%</bdi>)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {filteredPurchases.length === 0 ? (
             <div className="ps-card p-10 text-center space-y-2">
               <FileText className="w-7 h-7 text-slate-400 mx-auto" />
               <div className="text-sm font-extrabold text-ps-navy">
-                {t(locale, 'لا توجد فواتير مشتريات مسجلة بعد', 'No purchase invoices yet')}
+                {purchases.length === 0
+                  ? t(locale, 'لا توجد فواتير مشتريات مسجلة بعد', 'No purchase invoices yet')
+                  : t(locale, 'لا توجد فواتير مطابقة للفلتر الحالي', 'No invoices match this filter')}
               </div>
               <p className="text-xs text-ps-muted">
-                {t(
-                  locale,
-                  'ابدأ بتسجيل أول فاتورة شراء لتغذية المخزن وحساب صافي التكلفة.',
-                  'Record your first supplier invoice to restock and track true net cost.'
-                )}
+                {purchases.length === 0
+                  ? t(
+                      locale,
+                      'ابدأ بتسجيل أول فاتورة شراء لتغذية المخزن وحساب صافي التكلفة.',
+                      'Record your first supplier invoice to restock and track true net cost.'
+                    )
+                  : t(
+                      locale,
+                      'جرّب اختيار «كل الموردين» أو مسح كلمة البحث بالأعلى.',
+                      'Try selecting All Suppliers or clearing the search query above.'
+                    )}
               </p>
             </div>
           ) : (
-            purchases.map((pur) => (
+            filteredPurchases.map((pur) => (
               <div key={pur.id} className="ps-card overflow-hidden">
                 <div className="px-4 py-3 bg-ps-recessed border-b border-ps-border flex items-start sm:items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -801,32 +1420,56 @@ export const PurchasesPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="font-black text-base text-brand-800 ps-num">
-                    {pur.subtotalCost} <span className="text-xs font-bold">{currencyLabel}</span>
+                    {formatMoney(pur.subtotalCost, locale)}{' '}
+                    <span className="text-xs font-bold">{currencyLabel}</span>
                   </div>
                 </div>
 
                 <div className="p-4 space-y-3">
                   <div className="flex flex-wrap gap-1.5 text-xs">
-                    {pur.items.map((i) => (
-                      <span
-                        key={i.id}
-                        className="px-2.5 py-1 rounded-md bg-ps-recessed border border-ps-border text-slate-700 font-semibold ps-num"
-                      >
-                        <strong className="text-ps-navy">{i.productName}</strong>: {i.receivedBoxes}{' '}
-                        {t(locale, 'علبة', 'box')}
-                        {i.bonusBoxes > 0 ? ` + ${i.bonusBoxes} ${t(locale, 'بونص', 'bonus')}` : ''} (
-                        {t(locale, 'صافي', 'net')} {i.netCostPerBox} {currencyShort})
-                      </span>
-                    ))}
+                    {pur.items.map((i) => {
+                      const profitPerBox = roundMoney(
+                        Math.max(0, (i.publicPricePerBox || 0) - (i.netCostPerBox || 0))
+                      );
+                      return (
+                        <span
+                          key={i.id}
+                          className="px-2.5 py-1 rounded-md bg-ps-recessed border border-ps-border text-slate-700 font-semibold ps-num"
+                        >
+                          <strong className="text-ps-navy">
+                            <BidiText text={i.productName} />
+                          </strong>
+                          : {i.receivedBoxes} {t(locale, 'علبة', 'box')}
+                          {i.bonusBoxes > 0
+                            ? ` + ${i.bonusBoxes} ${t(locale, 'بونص', 'bonus')}`
+                            : ''}
+                          {canSeeCostAnalytics && (
+                            <>
+                              {' '}
+                              ({t(locale, 'خصم', 'disc')}{' '}
+                              <bdi dir="ltr">{i.pharmacistDiscountPct}%</bdi> •{' '}
+                              {t(locale, 'صافي', 'net')} {formatMoney(i.netCostPerBox, locale)}{' '}
+                              {currencyShort} •{' '}
+                              <strong className="text-emerald-800">
+                                {t(locale, 'ربح', 'profit')} {formatMoney(profitPerBox, locale)}{' '}
+                                {currencyShort}
+                              </strong>
+                              )
+                            </>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 border-t border-ps-border text-xs font-bold ps-num">
                     <span className="text-emerald-800">
-                      {t(locale, 'المدفوع:', 'Paid:')} {pur.paidAmount} {currencyLabel}
+                      {t(locale, 'المدفوع:', 'Paid:')} {formatMoney(pur.paidAmount, locale)}{' '}
+                      {currencyLabel}
                     </span>
                     <span className={pur.remainingAmount > 0 ? 'text-amber-700' : 'text-ps-muted'}>
-                      {t(locale, 'المتبقي آجل:', 'Remaining credit:')} {pur.remainingAmount}{' '}
-                      {currencyLabel}
+                      {t(locale, 'المتبقي آجل:', 'Remaining credit:')}{' '}
+                      {formatMoney(pur.remainingAmount, locale)} {currencyLabel}
                     </span>
                   </div>
                 </div>

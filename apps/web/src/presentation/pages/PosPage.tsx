@@ -48,7 +48,9 @@ import {
 } from '../../infrastructure/scanner/audioFeedback';
 import { CameraScannerModal } from '../components/CameraScannerModal';
 import { BidiText } from '../components/BidiText';
+import { ActionTooltip } from '../components/ActionControls';
 import { useApp } from '../context/AppContext';
+import { focusAndHighlightElement } from '../utils/sectionJump';
 import {
   formatMoney,
   formatStockForLocale,
@@ -433,16 +435,17 @@ export const PosPage: React.FC = () => {
         <div className="lg:col-span-7 space-y-3.5 min-w-0">
           {/* Camera Scan + Search + History Bar */}
           <div className="flex gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => setScannerOpen(true)}
-              className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
-              title={t(locale, 'مسح الباركود بكاميرا الموبايل', 'Scan barcode with camera')}
-              aria-label={t(locale, 'مسح الباركود بالكاميرا', 'Scan barcode')}
-            >
-              <Camera className="w-5 h-5 shrink-0" />
-              <span className="hidden sm:inline">{t(locale, 'باركود', 'Scan')}</span>
-            </button>
+            <ActionTooltip label={t(locale, 'مسح الباركود بكاميرا الموبايل', 'Scan barcode with camera')} placement="bottom">
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="ps-btn-primary min-h-[46px] px-3 sm:px-4 shrink-0"
+                aria-label={t(locale, 'مسح الباركود بالكاميرا', 'Scan barcode')}
+              >
+                <Camera className="w-5 h-5 shrink-0" />
+                <span className="hidden sm:inline">{t(locale, 'باركود', 'Scan')}</span>
+              </button>
+            </ActionTooltip>
 
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 sm:w-5 sm:h-5 text-ps-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -499,16 +502,17 @@ export const PosPage: React.FC = () => {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="ps-btn-secondary min-h-[46px] px-3 sm:px-3.5 shrink-0"
-              title={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
-              aria-label={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
-            >
-              <History className="w-5 h-5 shrink-0 text-ps-muted" />
-              <span className="hidden sm:inline">{t(locale, 'المرتجعات', 'Returns')}</span>
-            </button>
+            <ActionTooltip label={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')} placement="bottom">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="ps-btn-secondary min-h-[46px] px-3 sm:px-3.5 shrink-0"
+                aria-label={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
+              >
+                <History className="w-5 h-5 shrink-0 text-ps-muted" />
+                <span className="hidden sm:inline">{t(locale, 'المرتجعات', 'Returns')}</span>
+              </button>
+            </ActionTooltip>
           </div>
 
           {/* Last Sale Feedback Strip */}
@@ -529,7 +533,7 @@ export const PosPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLastCompletedSale(null)}
-                className="text-emerald-800 hover:underline font-extrabold shrink-0"
+                className="text-xs ps-link text-emerald-800 hover:text-emerald-950 decoration-emerald-700/70 shrink-0"
               >
                 {t(locale, 'إخفاء', 'Hide')}
               </button>
@@ -682,33 +686,36 @@ export const PosPage: React.FC = () => {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void togglePinProduct(product)}
-                      aria-label={
-                        pinned
-                          ? t(locale, `إلغاء تثبيت ${product.name}`, `Unpin ${product.name}`)
-                          : t(locale, `تثبيت ${product.name}`, `Pin ${product.name}`)
-                      }
-                      title={pinned ? t(locale, 'إلغاء التثبيت', 'Unpin') : t(locale, 'تثبيت في البيع السريع', 'Pin to quick sale')}
-                      className={`min-h-[28px] px-2 py-1 rounded border text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
-                        pinned
-                          ? 'bg-ps-dark border-ps-dark text-white hover:bg-ps-navy'
-                          : 'bg-white border-ps-border text-ps-muted hover:text-brand-800 hover:border-brand-500'
-                      }`}
+                    <ActionTooltip
+                      label={pinned ? t(locale, 'إلغاء التثبيت', 'Unpin') : t(locale, 'تثبيت في البيع السريع', 'Pin to quick sale')}
                     >
-                      {pinned ? (
-                        <>
-                          <PinOff className="w-3 h-3 shrink-0" />
-                          <span>{t(locale, 'مثبت', 'Pinned')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Pin className="w-3 h-3 shrink-0" />
-                          <span>{t(locale, 'تثبيت', 'Pin')}</span>
-                        </>
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => void togglePinProduct(product)}
+                        aria-label={
+                          pinned
+                            ? t(locale, `إلغاء تثبيت ${product.name}`, `Unpin ${product.name}`)
+                            : t(locale, `تثبيت ${product.name}`, `Pin ${product.name}`)
+                        }
+                        className={`min-h-[28px] px-2 py-1 rounded border text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                          pinned
+                            ? 'bg-ps-dark border-ps-dark text-white hover:bg-ps-navy'
+                            : 'bg-white border-ps-border text-ps-muted hover:text-brand-800 hover:border-brand-500'
+                        }`}
+                      >
+                        {pinned ? (
+                          <>
+                            <PinOff className="w-3 h-3 shrink-0" />
+                            <span>{t(locale, 'مثبت', 'Pinned')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Pin className="w-3 h-3 shrink-0" />
+                            <span>{t(locale, 'تثبيت', 'Pin')}</span>
+                          </>
+                        )}
+                      </button>
+                    </ActionTooltip>
                   </div>
                 </div>
               );
@@ -812,14 +819,16 @@ export const PosPage: React.FC = () => {
                           </div>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeCartItem(item.product.id)}
-                        className="w-8 h-8 flex items-center justify-center text-ps-muted hover:text-red-700 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
-                        aria-label={t(locale, 'حذف الصنف', 'Remove item')}
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                      <ActionTooltip label={t(locale, 'حذف الصنف من السلة', 'Remove item')}>
+                        <button
+                          type="button"
+                          onClick={() => removeCartItem(item.product.id)}
+                          className="w-8 h-8 flex items-center justify-center text-ps-muted hover:text-red-700 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
+                          aria-label={t(locale, 'حذف الصنف', 'Remove item')}
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </ActionTooltip>
                     </div>
 
                     {/* Signature Move: Dosage-Band Unit Switcher (علبة / شريط / قرص) */}
@@ -1033,9 +1042,7 @@ export const PosPage: React.FC = () => {
         <div className="lg:hidden fixed bottom-[76px] inset-x-2.5 z-20 bg-ps-dark text-white rounded-lg px-3 py-2.5 shadow-ps-elevated border border-slate-700 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() =>
-              invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
+            onClick={() => focusAndHighlightElement(invoiceSectionRef.current)}
             className="flex items-center gap-2 min-w-0 text-start"
           >
             <span className="px-2 py-0.5 rounded bg-brand-600 text-white text-xs font-black ps-num shrink-0">
@@ -1100,21 +1107,33 @@ export const PosPage: React.FC = () => {
             <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
 
             <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-4">
-              <div className="grid grid-cols-2 bg-ps-recessed border border-ps-border p-1 rounded-lg text-xs font-extrabold">
+              <div
+                role="tablist"
+                aria-label={t(locale, 'طريقة الدفع', 'Payment mode')}
+                className="grid grid-cols-2 bg-ps-recessed border border-ps-border p-1 rounded-lg text-xs font-extrabold"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={!isSplitMode}
                   onClick={() => setIsSplitMode(false)}
                   className={`min-h-[38px] py-2 rounded-md transition-colors ${
-                    !isSplitMode ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                    !isSplitMode
+                      ? 'bg-ps-dark text-white shadow-sm'
+                      : 'text-ps-muted hover:text-ps-navy hover:bg-white/70'
                   }`}
                 >
                   {t(locale, 'وسيلة دفع واحدة', 'Single method')}
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={isSplitMode}
                   onClick={() => setIsSplitMode(true)}
                   className={`min-h-[38px] py-2 rounded-md transition-colors ${
-                    isSplitMode ? 'bg-ps-dark text-white' : 'text-ps-muted'
+                    isSplitMode
+                      ? 'bg-ps-dark text-white shadow-sm'
+                      : 'text-ps-muted hover:text-ps-navy hover:bg-white/70'
                   }`}
                 >
                   {t(locale, 'تقسيم (نقدي + إلكتروني)', 'Split (Cash + Digital)')}

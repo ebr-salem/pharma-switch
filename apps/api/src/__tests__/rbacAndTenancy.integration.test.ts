@@ -923,6 +923,26 @@ describe('API RBAC, Security, Tenant Isolation, Accountability & Migration Integ
     });
     expect(intlLogin.statusCode).toBe(200);
 
+    const zeroTwentyLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        phone: '0201050000001',
+        password: 'strong-password-1',
+      },
+    });
+    expect(zeroTwentyLogin.statusCode).toBe(200);
+
+    const nationalLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        phone: '1050000001',
+        password: 'strong-password-1',
+      },
+    });
+    expect(nationalLogin.statusCode).toBe(200);
+
     // Invalid phone rejected on team member creation
     const badMember = await app.inject({
       method: 'POST',
@@ -951,6 +971,21 @@ describe('API RBAC, Security, Tenant Isolation, Accountability & Migration Integ
     });
     expect(goodMember.statusCode).toBe(201);
     expect(goodMember.json().member.phone).toBe('+201234567890');
+
+    // Member phone with 020 prefix normalized cleanly to E.164 (+201...)
+    const good020Member = await app.inject({
+      method: 'POST',
+      url: '/api/team/members',
+      headers: authHeader(ph.token),
+      payload: {
+        name: 'Good 020 Phone Staff',
+        phone: '0201198765432',
+        role: 'STAFF',
+        generateInvite: true,
+      },
+    });
+    expect(good020Member.statusCode).toBe(201);
+    expect(good020Member.json().member.phone).toBe('+201198765432');
   });
 
   it('safely migrates legacy OWNER/PHARMACIST/ASSISTANT rows, removes plaintext PINs, keeps users unlocked, and logs ROLES_MIGRATED', async () => {
@@ -1359,11 +1394,38 @@ describe('API RBAC, Security, Tenant Isolation, Accountability & Migration Integ
       })).statusCode
     ).toBe(403);
 
-    // Subordinate owner CAN delete the nested owner underneath them
-    const delNestedRes = await app.inject({
-      method: 'DELETE',
-      url: `/api/team/members/${nestedOwnerId}`,
+    // POST /update and POST /delete aliases enforce identical RBAC (avoiding proxy 405 on PATCH/DELETE)
+    expect(
+      (await app.inject({
+        method: 'POST',
+        url: `/api/team/members/${primaryOwnerId}/update`,
+        headers: authHeader(subToken),
+        payload: { name: 'Blocked Update' },
+      })).statusCode
+    ).toBe(403);
+    const postUpdateSubRes = await app.inject({
+      method: 'POST',
+      url: `/api/team/members/${subOwnerId}/update`,
       headers: authHeader(subToken),
+      payload: { name: 'Sub Owner Updated' },
+    });
+    expect(postUpdateSubRes.statusCode).toBe(200);
+    expect(postUpdateSubRes.json().member.name).toBe('Sub Owner Updated');
+    expect(
+      (await app.inject({
+        method: 'POST',
+        url: `/api/team/members/${primaryOwnerId}/delete`,
+        headers: authHeader(subToken),
+        payload: {},
+      })).statusCode
+    ).toBe(403);
+
+    // Subordinate owner CAN delete the nested owner underneath them via POST /delete alias
+    const delNestedRes = await app.inject({
+      method: 'POST',
+      url: `/api/team/members/${nestedOwnerId}/delete`,
+      headers: authHeader(subToken),
+      payload: {},
     });
     expect(delNestedRes.statusCode).toBe(200);
 
@@ -1391,5 +1453,144 @@ describe('API RBAC, Security, Tenant Isolation, Accountability & Migration Integ
       })
     ).json();
     expect(delLogsAfter.total).toBe(4);
+  });
+
+  it('supports member login via pharmacy phone + member mobile + PIN (no password), PIN-only invite activation, uniqueness, lockout, and suspension', async () => {
+    const ph = await registerPharmacy('01070000001', 'Owner PIN Flow', '7391');
+
+    // Owner creates staff directly with phone + PIN (no username, no password, no invite)
+    const createDirect = await app.inject({
+      method: 'POST',
+      url: '/api/team/members',
+      headers: authHeader(ph.token),
+      payload: {
+        name: 'Direct Pin Staff',
+        phone: '01144556677',
+        role: 'STAFF',
+        initialPinCode: '7391',
+        generateInvite: false,
+      },
+    });
+    expect(createDirect.statusCode).toBe(201);
+    const directStaffId = createDirect.json().member.id as string;
+    expect(createDirect.json().member.phone).toBe('+201144556677');
+    expect(createDirect.json().member.pinSetupRequired).toBe(false);
+
+    // Duplicate phone inside the same pharmacy is rejected
+    const dupPhone = await app.inject({
+      method: 'POST',
+      url: '/api/team/members',
+      headers: authHeader(ph.token),
+      payload: {
+        name: 'Duplicate Phone Staff',
+        phone: '+201144556677',
+        role: 'STAFF',
+        initialPinCode: '8426',
+        generateInvite: false,
+      },
+    });
+    expect(dupPhone.statusCode).toBe(400);
+
+    // Staff logs in with local, +20, and 020 memberPhone + PIN (no password)
+    for (const memberPhone of ['01144556677', '+201144556677', '0201144556677']) {
+      const loginRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: {
+          phone: '01070000001',
+          memberPhone,
+          pinCode: '7391',
+        },
+      });
+      expect(loginRes.statusCode).toBe(200);
+      expect(loginRes.json().sessionMode).toBe('PERSONAL');
+      expect(loginRes.json().activeUserId).toBe(directStaffId);
+    }
+
+    // Wrong PIN returns 401; 5th consecutive wrong attempt triggers 429 PIN_LOCKED
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const wrongRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: {
+          phone: '01070000001',
+          memberPhone: '01144556677',
+          pinCode: '9513',
+        },
+      });
+      expect(wrongRes.statusCode).toBe(401);
+    }
+    const lockRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        phone: '01070000001',
+        memberPhone: '01144556677',
+        pinCode: '9513',
+      },
+    });
+    expect(lockRes.statusCode).toBe(429);
+    expect(lockRes.json().code).toBe('PIN_LOCKED');
+
+    // Second staff activates invite with PIN only (no password), logs in, then gets suspended
+    const createInvited = await app.inject({
+      method: 'POST',
+      url: '/api/team/members',
+      headers: authHeader(ph.token),
+      payload: {
+        name: 'Invited Pin Staff',
+        phone: '01299887766',
+        role: 'STAFF',
+        generateInvite: true,
+      },
+    });
+    expect(createInvited.statusCode).toBe(201);
+    const inviteCode = createInvited.json().inviteCode as string;
+    const invitedStaffId = createInvited.json().member.id as string;
+
+    const actPinOnly = await app.inject({
+      method: 'POST',
+      url: '/api/auth/activate-invite',
+      payload: {
+        phone: '01070000001',
+        inviteCode,
+        pinCode: '4826',
+      },
+    });
+    expect(actPinOnly.statusCode).toBe(200);
+    expect(actPinOnly.json().activeUserId).toBe(invitedStaffId);
+
+    const invitedLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        phone: '01070000001',
+        memberPhone: '01299887766',
+        pinCode: '4826',
+      },
+    });
+    expect(invitedLogin.statusCode).toBe(200);
+    expect(invitedLogin.json().sessionMode).toBe('PERSONAL');
+
+    // Suspended staff trying to login with memberPhone + PIN returns 403 USER_SUSPENDED
+    const suspendRes = await app.inject({
+      method: 'POST',
+      url: `/api/team/members/${invitedStaffId}/status`,
+      headers: authHeader(ph.token),
+      payload: { status: 'SUSPENDED' },
+    });
+    expect(suspendRes.statusCode).toBe(200);
+
+    const suspendedLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        phone: '01070000001',
+        memberPhone: '01299887766',
+        pinCode: '4826',
+      },
+    });
+    expect(suspendedLogin.statusCode).toBe(403);
+    expect(suspendedLogin.json().code).toBe('USER_SUSPENDED');
   });
 });

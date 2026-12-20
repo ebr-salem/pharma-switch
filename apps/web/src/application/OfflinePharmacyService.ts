@@ -745,6 +745,7 @@ export class OfflinePharmacyService {
       expiryDate: string;
       batchNumber?: string;
       netCostPerBox: number;
+      supplierId?: string;
     };
   }): Promise<Product> {
     const { pharmacyId, user, product: draft, openingBatch } = params;
@@ -790,6 +791,7 @@ export class OfflinePharmacyService {
         purchasePricePerBox: openingBatch.netCostPerBox,
         netCostPerBox: openingBatch.netCostPerBox,
         salePricePerBox: savedProduct.defaultBoxSalePrice,
+        ...(openingBatch.supplierId ? { supplierId: openingBatch.supplierId } : {}),
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -866,6 +868,7 @@ export class OfflinePharmacyService {
     expiryDate: string;
     netCostPerBox?: number;
     batchNumber?: string;
+    supplierId?: string;
     notes?: string;
   }): Promise<Batch> {
     const {
@@ -877,6 +880,7 @@ export class OfflinePharmacyService {
       expiryDate,
       netCostPerBox,
       batchNumber,
+      supplierId,
       notes,
     } = params;
 
@@ -919,6 +923,8 @@ export class OfflinePharmacyService {
         let targetBatch = existingBatches.find((b) => {
           if (b.pharmacyId !== pharmacyId) return false;
           if (b.expiryDate !== expiryDate) return false;
+          // Do not merge stock from different suppliers so supplier attribution stays accurate
+          if (supplierId && b.supplierId && b.supplierId !== supplierId) return false;
           if (requestedBatchNum) {
             return b.batchNumber.toLowerCase() === requestedBatchNum.toLowerCase();
           }
@@ -934,6 +940,7 @@ export class OfflinePharmacyService {
               : roundMoney(product.defaultBoxSalePrice * 0.8);
 
         if (targetBatch) {
+          const resolvedSupplierId = supplierId || targetBatch.supplierId;
           targetBatch = {
             ...targetBatch,
             quantityBaseUnits: prevBase + deltaBase,
@@ -941,6 +948,7 @@ export class OfflinePharmacyService {
               typeof netCostPerBox === 'number' && netCostPerBox > 0
                 ? resolvedCost
                 : targetBatch.netCostPerBox,
+            ...(resolvedSupplierId ? { supplierId: resolvedSupplierId } : {}),
             updatedAt: nowIso,
           };
         } else {
@@ -954,6 +962,7 @@ export class OfflinePharmacyService {
             purchasePricePerBox: resolvedCost,
             netCostPerBox: resolvedCost,
             salePricePerBox: product.defaultBoxSalePrice, // Preserves pharmacy's saved selling price
+            ...(supplierId ? { supplierId } : {}),
             createdAt: nowIso,
             updatedAt: nowIso,
           };

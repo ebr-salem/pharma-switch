@@ -145,6 +145,16 @@ export class TeamUseCases {
         throw new BadRequestError(phoneCheck.errorAr ?? 'رقم الموبايل المصري غير صحيح.');
       }
       cleanPhone = phoneCheck.e164;
+      const phoneExists = existingRecords.some((r) => {
+        if (!r.user.phone) return false;
+        const existingCheck = validateEgyptianMobile(r.user.phone);
+        return existingCheck.valid
+          ? existingCheck.e164 === cleanPhone
+          : r.user.phone.trim() === cleanPhone;
+      });
+      if (phoneExists) {
+        throw new BadRequestError('رقم الموبايل مسجل بالفعل لعضو آخر داخل الصيدلية.');
+      }
     }
     const newUser: AppUser = {
       id: `usr-${randomUUID()}`,
@@ -154,7 +164,7 @@ export class TeamUseCases {
       ...(cleanPhone ? { phone: cleanPhone } : {}),
       role: params.role,
       ...(pinVerifier ? { pinVerifier } : {}),
-      pinSetupRequired: true,
+      pinSetupRequired: Boolean(invite) || !cleanPin,
       permissionOverrides: sanitizedOverrides,
       status: 'ACTIVE',
       active: true,
@@ -283,6 +293,16 @@ export class TeamUseCases {
           const phoneCheck = validateEgyptianMobile(rawPhone);
           if (!phoneCheck.valid) {
             throw new BadRequestError(phoneCheck.errorAr ?? 'رقم الموبايل المصري غير صحيح.');
+          }
+          const dupPhone = allRecords.some((r) => {
+            if (r.user.id === target.id || !r.user.phone) return false;
+            const existingCheck = validateEgyptianMobile(r.user.phone);
+            return existingCheck.valid
+              ? existingCheck.e164 === phoneCheck.e164
+              : r.user.phone.trim() === phoneCheck.e164;
+          });
+          if (dupPhone) {
+            throw new BadRequestError('رقم الموبايل مسجل بالفعل لعضو آخر داخل الصيدلية.');
           }
           nextPhone = phoneCheck.e164;
         } else {

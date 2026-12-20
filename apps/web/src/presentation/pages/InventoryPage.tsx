@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import {
 import {
   baseUnitsToEquivalentBoxes,
   buildSearchableViewForPharmacyProduct,
+  computeSupplierIntelligenceReport,
   daysUntilExpiry,
   formatStockArabic,
   getBaseUnitsPerBox,
@@ -26,6 +27,7 @@ import {
   hasPermission,
   inspectProductBatches,
   parseScannedBarcode,
+  roundMoney,
   scoreCatalogItemForQuery,
   type AdjustmentReason,
   type Batch,
@@ -38,7 +40,8 @@ import { OfflinePharmacyService } from '../../application/OfflinePharmacyService
 import { CameraScannerModal } from '../components/CameraScannerModal';
 import { SmartMedicineLookupBar } from '../components/SmartMedicineLookupBar';
 import { BidiText } from '../components/BidiText';
-import { useApp } from '../context/AppContext';
+import { ActionTooltip, IconActionButton } from '../components/ActionControls';
+import { useApp, useSectionJumpTarget } from '../context/AppContext';
 import { formatMoney, formatStockForLocale, t } from '../i18n/teamTranslations';
 
 type FilterMode = 'ALL' | 'LOW_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'MULTI_PRICE';
@@ -50,7 +53,9 @@ function defaultOneYearAheadIso(): string {
 }
 
 export const InventoryPage: React.FC = () => {
-  const { activePharmacy, activeUser, setActiveTab, showToast, locale } = useApp();
+  const { activePharmacy, activeUser, jumpToSection, showToast, locale } = useApp();
+  const inventoryListRef = useRef<HTMLDivElement | null>(null);
+  useSectionJumpTarget('inventory-alerts-section', inventoryListRef);
   const currencyLabel = t(locale, 'ج.م', 'EGP');
   const currencyShort = t(locale, 'ج', 'EGP');
   const canEditCatalog = activeUser ? hasPermission(activeUser, 'CATALOG_EDIT') : false;
@@ -73,6 +78,7 @@ export const InventoryPage: React.FC = () => {
   const [openingExpiry, setOpeningExpiry] = useState(defaultOneYearAheadIso);
   const [openingNetCost, setOpeningNetCost] = useState('');
   const [openingBatchNumber, setOpeningBatchNumber] = useState('');
+  const [openingSupplierId, setOpeningSupplierId] = useState('');
 
   // Field Ownership & Catalog Provenance State (Section 10)
   const [pharmacistEditedFields, setPharmacistEditedFields] = useState<Set<string>>(
@@ -93,6 +99,7 @@ export const InventoryPage: React.FC = () => {
   const [addStockNetCost, setAddStockNetCost] = useState('');
   const [addStockExpiry, setAddStockExpiry] = useState(defaultOneYearAheadIso);
   const [addStockBatchNum, setAddStockBatchNum] = useState('');
+  const [addStockSupplierId, setAddStockSupplierId] = useState('');
 
   // Quick Stocktake / Adjustment Modal
   const [adjustTarget, setAdjustTarget] = useState<{ product: Product; batch: Batch } | null>(null);
@@ -111,6 +118,31 @@ export const InventoryPage: React.FC = () => {
       if (!activePharmacy) return [];
       return localDb.batches.where('pharmacyId').equals(activePharmacy.id).toArray();
     }, [activePharmacy?.id]) ?? [];
+
+  const suppliers =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.suppliers.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
+
+  const purchases =
+    useLiveQuery(async () => {
+      if (!activePharmacy) return [];
+      return localDb.purchases.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id]) ?? [];
+
+  const supplierById = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers]);
+
+  const supplierIntel = useMemo(
+    () =>
+      computeSupplierIntelligenceReport({
+        suppliers,
+        products,
+        batches,
+        purchases,
+      }),
+    [suppliers, products, batches, purchases]
+  );
 
   const allEvaluatedRows = useMemo(() => {
     const map = new Map<string, Batch[]>();
@@ -211,6 +243,7 @@ export const InventoryPage: React.FC = () => {
     setOpeningNetCost('');
     setOpeningExpiry(parsed.expiryDate ?? defaultOneYearAheadIso());
     setOpeningBatchNumber(parsed.batchNumber ?? '');
+    setOpeningSupplierId('');
   }, []);
 
   const openExistingProductStockEntry = useCallback(
@@ -224,6 +257,7 @@ export const InventoryPage: React.FC = () => {
       setAddStockNetCost(latestCost);
       setAddStockExpiry(parsedScan?.expiryDate ?? defaultOneYearAheadIso());
       setAddStockBatchNum(parsedScan?.batchNumber ?? '');
+      setAddStockSupplierId('');
       // Ensure modal container is open
       setEditingProduct((prev) => prev ?? { ...product });
     },
@@ -386,6 +420,7 @@ export const InventoryPage: React.FC = () => {
                 expiryDate: openingExpiry,
                 batchNumber: openingBatchNumber || undefined,
                 netCostPerBox: Number(openingNetCost || 0) || sellingPrice * 0.8,
+                supplierId: openingSupplierId || undefined,
               }
             : undefined,
       });
@@ -412,6 +447,7 @@ export const InventoryPage: React.FC = () => {
         expiryDate: addStockExpiry,
         netCostPerBox: costNum,
         batchNumber: addStockBatchNum.trim() || undefined,
+        supplierId: addStockSupplierId || undefined,
       });
 
       closeProductModal();
@@ -472,14 +508,20 @@ export const InventoryPage: React.FC = () => {
             className="w-full min-h-[44px] ps-10 pe-9 py-2.5 rounded-lg bg-white border border-ps-strong text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal shadow-ps-card focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
           />
           {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label={t(locale, 'مسح البحث', 'Clear search')}
-              className="absolute end-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy"
+            <ActionTooltip
+              label={t(locale, 'مسح البحث', 'Clear search')}
+              placement="bottom"
+              className="absolute end-2.5 top-1/2 -translate-y-1/2 inline-flex"
             >
-              <X className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t(locale, 'مسح البحث', 'Clear search')}
+                className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy hover:bg-ps-recessed"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </ActionTooltip>
           )}
         </div>
 
@@ -506,7 +548,11 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       {/* Quick Filter Dosage Tabs with Live Counts */}
-      <div className="ps-card p-1.5 flex sm:flex-wrap gap-1 overflow-x-auto sm:overflow-visible no-scrollbar">
+      <div
+        ref={inventoryListRef}
+        data-testid="inventory-alerts-section"
+        className="ps-card p-1.5 flex sm:flex-wrap gap-1 overflow-x-auto sm:overflow-visible no-scrollbar"
+      >
         {(
           [
             { id: 'ALL', label: t(locale, 'كل الأصناف', 'All Items'), count: filterCounts.ALL },
@@ -521,10 +567,11 @@ export const InventoryPage: React.FC = () => {
             <button
               key={f.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setFilterMode(f.id)}
               className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ps-num ${
                 active
-                  ? 'bg-ps-dark text-white'
+                  ? 'bg-ps-dark text-white shadow-sm ring-1 ring-brand-500/40'
                   : 'bg-white text-ps-muted hover:text-ps-navy hover:bg-ps-recessed'
               }`}
             >
@@ -612,21 +659,35 @@ export const InventoryPage: React.FC = () => {
                     </button>
                   )}
                   {canEditCatalog && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRecognizedExistingProduct(null);
-                        setSuggestedCatalogPrice(null);
-                        setCatalogFilledNotice(null);
-                        setPharmacistEditedFields(new Set());
-                        setEditingProduct(product);
-                      }}
-                      className="min-h-[38px] px-2.5 py-2 rounded-lg bg-white hover:bg-ps-recessed border border-ps-strong text-ps-navy text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                      title={t(locale, 'تعديل بيانات الصنف', 'Edit medicine')}
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span className="sm:hidden">{t(locale, 'تعديل', 'Edit')}</span>
-                    </button>
+                    <>
+                      <span className="hidden sm:inline-flex">
+                        <IconActionButton
+                          label={t(locale, 'تعديل بيانات الصنف', 'Edit medicine')}
+                          icon={<Edit3 className="w-4 h-4" />}
+                          onClick={() => {
+                            setRecognizedExistingProduct(null);
+                            setSuggestedCatalogPrice(null);
+                            setCatalogFilledNotice(null);
+                            setPharmacistEditedFields(new Set());
+                            setEditingProduct(product);
+                          }}
+                        />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecognizedExistingProduct(null);
+                          setSuggestedCatalogPrice(null);
+                          setCatalogFilledNotice(null);
+                          setPharmacistEditedFields(new Set());
+                          setEditingProduct(product);
+                        }}
+                        className="sm:hidden min-h-[38px] px-2.5 py-2 rounded-lg bg-white hover:bg-ps-recessed border border-ps-strong text-ps-navy text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>{t(locale, 'تعديل', 'Edit')}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -652,6 +713,12 @@ export const InventoryPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2 min-w-0 ps-num">
                         <span className="ps-stamp bg-white">LOT {b.batchNumber}</span>
                         <span className="ps-stamp bg-white">EXP {b.expiryDate}</span>
+                        {b.supplierId && supplierById.has(b.supplierId) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-ps-border text-[11px] font-bold text-ps-navy">
+                            <Truck className="w-3 h-3 text-brand-700 shrink-0" />
+                            <span>{supplierById.get(b.supplierId)!.name}</span>
+                          </span>
+                        )}
                         {expired && (
                           <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-950 border-2 border-red-700 px-2 py-0.5 rounded font-black">
                             <Ban className="w-2.5 h-2.5 text-red-700" />
@@ -667,7 +734,7 @@ export const InventoryPage: React.FC = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-5 gap-y-2 ps-num shrink-0">
-                        <div className="flex items-center gap-4 text-[11px] font-semibold text-ps-muted">
+                        <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-ps-muted">
                           <span>
                             {t(locale, 'بيع:', 'Sale:')}{' '}
                             <strong className="text-ps-navy font-extrabold">
@@ -679,6 +746,15 @@ export const InventoryPage: React.FC = () => {
                               {t(locale, 'تكلفة:', 'Cost:')}{' '}
                               <strong className="text-ps-navy font-bold">
                                 {formatMoney(b.netCostPerBox, locale)} {currencyShort}
+                              </strong>
+                            </span>
+                          )}
+                          {canSeeCost && b.salePricePerBox > b.netCostPerBox && (
+                            <span>
+                              {t(locale, 'ربح:', 'Profit:')}{' '}
+                              <strong className="text-emerald-800 font-extrabold">
+                                {formatMoney(roundMoney(b.salePricePerBox - b.netCostPerBox), locale)}{' '}
+                                {currencyShort}
                               </strong>
                             </span>
                           )}
@@ -838,6 +914,32 @@ export const InventoryPage: React.FC = () => {
                     )}
                   </div>
 
+                  {canSeeCost &&
+                    (() => {
+                      const bestOffer =
+                        supplierIntel.productComparisons[recognizedExistingProduct.product.id]
+                          ?.cheapestOffer;
+                      if (!bestOffer) return null;
+                      return (
+                        <div className="text-[11px] bg-white border border-emerald-200 text-emerald-950 rounded-lg px-2.5 py-1.5 font-bold ps-num flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <Truck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span>
+                            {t(locale, 'أفضل توريد سابق:', 'Best previous supply:')}{' '}
+                            <strong className="text-ps-navy">{bestOffer.supplierName}</strong> —{' '}
+                            {t(locale, 'صافي', 'net')}{' '}
+                            <strong>
+                              {formatMoney(bestOffer.bestNetCostPerBox, locale)} {currencyShort}
+                            </strong>{' '}
+                            ({t(locale, 'ربح', 'profit')}{' '}
+                            <strong className="text-emerald-800">
+                              {formatMoney(bestOffer.profitPerBox, locale)} {currencyShort}
+                            </strong>
+                            /{t(locale, 'علبة', 'box')})
+                          </span>
+                        </div>
+                      );
+                    })()}
+
                   {recognizedExistingProduct.catalogRefPrice !== null &&
                     Math.abs(
                       recognizedExistingProduct.catalogRefPrice -
@@ -860,9 +962,9 @@ export const InventoryPage: React.FC = () => {
                         setSuggestedCatalogPrice(recognizedExistingProduct.catalogRefPrice);
                         setEditingProduct({ ...prodToEdit });
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-ps-navy font-extrabold inline-flex items-center gap-1 transition-colors"
+                      className="px-1.5 py-1 text-xs ps-link"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-brand-700" />
+                      <Edit3 className="w-3.5 h-3.5" />
                       <span>تعديل بيانات الصنف المحفوظة</span>
                     </button>
 
@@ -870,7 +972,7 @@ export const InventoryPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         closeProductModal();
-                        setActiveTab('purchases');
+                        jumpToSection('purchases', 'purchases-new-invoice');
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-ps-navy font-extrabold inline-flex items-center gap-1 transition-colors"
                     >
@@ -926,6 +1028,35 @@ export const InventoryPage: React.FC = () => {
                       />
                     </div>
                   </div>
+                  {suppliers.length > 0 && (
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                        {t(
+                          locale,
+                          'المورد / المخزن (اختياري — لمراجعة أسعار ومسحوبات المورد)',
+                          'Supplier (optional — for supplier price & supply tracking)'
+                        )}
+                      </label>
+                      <select
+                        value={addStockSupplierId}
+                        onChange={(e) => setAddStockSupplierId(e.target.value)}
+                        className="ps-select bg-white min-h-[38px] py-1.5 text-xs"
+                      >
+                        <option value="">
+                          {t(
+                            locale,
+                            'بدون تحديد مورد (رصيد رف عام)',
+                            'No supplier selected (general shelf stock)'
+                          )}
+                        </option>
+                        {suppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
@@ -1199,6 +1330,35 @@ export const InventoryPage: React.FC = () => {
                           />
                         </div>
                       </div>
+                      {suppliers.length > 0 && (
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                            {t(
+                              locale,
+                              'المورد / المخزن (اختياري — لمراجعة أسعار ومسحوبات المورد)',
+                              'Supplier (optional — for supplier price & supply tracking)'
+                            )}
+                          </label>
+                          <select
+                            value={openingSupplierId}
+                            onChange={(e) => setOpeningSupplierId(e.target.value)}
+                            className="ps-select bg-white min-h-[38px] py-1.5 text-xs"
+                          >
+                            <option value="">
+                              {t(
+                                locale,
+                                'بدون تحديد مورد (رصيد رف عام)',
+                                'No supplier selected (general shelf stock)'
+                              )}
+                            </option>
+                            {suppliers.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
