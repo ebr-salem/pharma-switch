@@ -481,7 +481,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       <div
         role="status"
         aria-live="polite"
-        className={`fixed top-16 inset-x-3 sm:inset-x-auto ${locale === 'en' ? 'sm:right-5' : 'sm:left-5'} z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none`}
+        className={`fixed top-16 inset-x-3 sm:inset-x-auto ${locale === 'en' ? 'sm:right-5' : 'sm:left-5'} z-[95] flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none`}
       >
         {toasts.map((t) => (
           <div

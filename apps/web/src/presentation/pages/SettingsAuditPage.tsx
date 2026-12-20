@@ -4,6 +4,7 @@ import {
   Bot,
   ChevronDown,
   Download,
+  Eye,
   FileJson,
   Loader2,
   LogOut,
@@ -14,6 +15,8 @@ import {
 import {
   hasPermission,
   type AuditLogEntry,
+  type PurchaseInvoice,
+  type SaleInvoice,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
@@ -23,6 +26,10 @@ import { t } from '../i18n/teamTranslations';
 import { MySecurityCard } from '../components/team/MySecurityCard';
 import { TeamManagementSection } from '../components/team/TeamManagementSection';
 import { EmployeeAccountabilitySection } from '../components/team/EmployeeAccountabilitySection';
+import {
+  PurchaseInvoiceDetailsModal,
+  SaleInvoiceDetailsModal,
+} from '../components/InvoiceDetailsModal';
 
 type AuditCategory = 'ALL' | 'SALES' | 'INVENTORY' | 'TEAM';
 
@@ -125,6 +132,8 @@ export const SettingsAuditPage: React.FC = () => {
   const [auditCategory, setAuditCategory] = useState<AuditCategory>('ALL');
   const [auditFromDateTime, setAuditFromDateTime] = useState<string>('');
   const [auditToDateTime, setAuditToDateTime] = useState<string>('');
+  const [selectedSale, setSelectedSale] = useState<SaleInvoice | null>(null);
+  const [selectedPurchase, setSelectedPurchase] = useState<PurchaseInvoice | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const accountabilitySectionRef = useRef<HTMLDivElement | null>(null);
   const [memberFocusSignal, setMemberFocusSignal] = useState<{
@@ -155,6 +164,30 @@ export const SettingsAuditPage: React.FC = () => {
       const list = await localDb.auditLogs.where('pharmacyId').equals(activePharmacy.id).toArray();
       return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }, [activePharmacy?.id, canViewAudit]) ?? [];
+
+  const localSales =
+    useLiveQuery(async () => {
+      if (!activePharmacy || !canViewAudit) return [];
+      return localDb.sales.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id, canViewAudit]) ?? [];
+
+  const localPurchases =
+    useLiveQuery(async () => {
+      if (!activePharmacy || !canViewAudit) return [];
+      return localDb.purchases.where('pharmacyId').equals(activePharmacy.id).toArray();
+    }, [activePharmacy?.id, canViewAudit]) ?? [];
+
+  const salesById = useMemo(() => {
+    const map = new Map<string, SaleInvoice>();
+    for (const s of localSales) map.set(s.id, s);
+    return map;
+  }, [localSales]);
+
+  const purchasesById = useMemo(() => {
+    const map = new Map<string, PurchaseInvoice>();
+    for (const p of localPurchases) map.set(p.id, p);
+    return map;
+  }, [localPurchases]);
 
   const localAuditCount = localAuditLogs.length;
 
@@ -514,6 +547,14 @@ export const SettingsAuditPage: React.FC = () => {
             ) : (
               displayedAuditLogs.map((log) => {
                 const diff = formatDiffSummary(log);
+                const linkedSale =
+                  log.entityType === 'SaleInvoice' || log.action.startsWith('SALE_')
+                    ? salesById.get(log.entityId) ?? null
+                    : null;
+                const linkedPurchase =
+                  log.entityType === 'PurchaseInvoice' || log.action.startsWith('PURCHASE_')
+                    ? purchasesById.get(log.entityId) ?? null
+                    : null;
                 return (
                   <div
                     key={log.id}
@@ -549,6 +590,19 @@ export const SettingsAuditPage: React.FC = () => {
                             >
                               {diff}
                             </span>
+                          )}
+                          {(linkedSale || linkedPurchase) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (linkedSale) setSelectedSale(linkedSale);
+                                else if (linkedPurchase) setSelectedPurchase(linkedPurchase);
+                              }}
+                              className="ps-link text-[11px] inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span>{t(locale, 'عرض الفاتورة', 'View Invoice')}</span>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -677,6 +731,12 @@ export const SettingsAuditPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <SaleInvoiceDetailsModal sale={selectedSale} onClose={() => setSelectedSale(null)} />
+      <PurchaseInvoiceDetailsModal
+        purchase={selectedPurchase}
+        onClose={() => setSelectedPurchase(null)}
+      />
     </div>
   );
 };

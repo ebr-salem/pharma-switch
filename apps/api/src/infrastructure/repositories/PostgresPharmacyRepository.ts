@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import {
+  computeNextSaleReceiptSeq,
+  deduplicateChronologicalSaleReceipts,
+  formatSaleReceiptNumber,
   getBaseUnitsPerBox,
   getMemberStatus,
   getRequiredPermissionsForSyncOp,
   hasAnyPermission,
   isMemberActive,
   normalizeRole,
+  parseSaleReceiptSeq,
   roundMoney,
   validateEgyptianMobile,
   verifySyncOperationActorProof,
@@ -171,9 +175,10 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const initialNextSaleSeq = computeNextSaleReceiptSeq(params.sales, 1001);
       await client.query(
-        `INSERT INTO pharmacies (id, name, phone, address, is_demo, password_hash, owner_user_id, rbac_migrated_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO pharmacies (id, name, phone, address, is_demo, password_hash, owner_user_id, rbac_migrated_at, created_at, next_sale_seq)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           params.pharmacy.id,
           params.pharmacy.name,
@@ -184,6 +189,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
           params.ownerUserId ?? null,
           params.markRbacMigrated === false ? null : new Date().toISOString(),
           params.pharmacy.createdAt,
+          initialNextSaleSeq,
         ]
       );
 
@@ -263,12 +269,14 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
         await client.query(`DELETE FROM ${tbl} WHERE pharmacy_id = $1`, [pharmacyId]);
       }
 
+      const dedupedSales = deduplicateChronologicalSaleReceipts(snapshot.sales ?? [], 1001);
+
       await this.insertCollectionEntities(client, pharmacyId, {
         suppliers: snapshot.suppliers ?? [],
         products: snapshot.products ?? [],
         batches: snapshot.batches ?? [],
         purchases: snapshot.purchases ?? [],
-        sales: snapshot.sales ?? [],
+        sales: dedupedSales.sales,
         adjustments: snapshot.adjustments ?? [],
         auditLogs: snapshot.auditLogs ?? [],
       });
@@ -304,8 +312,11 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       );
 
       await client.query(
-        `UPDATE pharmacies SET sync_revision = sync_revision + 1 WHERE id = $1`,
-        [pharmacyId]
+        `UPDATE pharmacies
+         SET sync_revision = sync_revision + 1,
+             next_sale_seq = GREATEST(next_sale_seq, $2)
+         WHERE id = $1`,
+        [pharmacyId, dedupedSales.nextSaleSeq]
       );
 
       await client.query('COMMIT');
@@ -404,7 +415,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
 
   async getPharmacySnapshot(pharmacyId: string): Promise<PharmacySnapshot> {
     const phRes = await this.pool.query(
-      `SELECT id, name, phone, address, is_demo, owner_user_id, sync_revision, created_at FROM pharmacies WHERE id = $1`,
+      `SELECT id, name, phone, address, is_demo, owner_user_id, sync_revision, next_sale_seq, created_at FROM pharmacies WHERE id = $1`,
       [pharmacyId]
     );
     if (phRes.rowCount === 0) {
@@ -471,6 +482,9 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       );
     });
 
+    const allSales = salesRes.rows.map((r) => r.data as SaleInvoice);
+    const nextSaleSeq = computeNextSaleReceiptSeq(allSales, Number(phRow.next_sale_seq ?? 1001));
+
     return {
       pharmacy,
       users,
@@ -478,10 +492,11 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       products: prodRes.rows.map((r) => r.data as Product),
       batches: batchRes.rows.map((r) => r.data as Batch),
       purchases: purRes.rows.map((r) => r.data as PurchaseInvoice),
-      sales: salesRes.rows.map((r) => r.data as SaleInvoice),
+      sales: allSales,
       adjustments: adjRes.rows.map((r) => r.data as StockAdjustment),
       auditLogs: audRes.rows.map((r) => r.data as AuditLogEntry),
       syncRevision,
+      nextSaleSeq,
       serverTimestamp: new Date().toISOString(),
     };
   }
@@ -527,7 +542,9 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     const appliedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
     const conflicts: { operationId: string; reason: string }[] = [];
+    const reassignedReceipts: Record<string, string> = {};
     let syncRevision = 1;
+    let nextSaleSeq = 1001;
 
     const client = await this.pool.connect();
     try {
@@ -603,7 +620,7 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
             throw new Error(rejectionReason);
           }
 
-          await this.applySingleOperation(client, pharmacyId, op, actorRec.user);
+          await this.applySingleOperation(client, pharmacyId, op, actorRec.user, reassignedReceipts);
 
           await client.query(
             `INSERT INTO processed_sync_ops (operation_id, pharmacy_id, op_type) VALUES ($1, $2, $3)`,
@@ -630,12 +647,15 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
         }
       }
 
-      if (appliedIds.length === 0) {
-        const curRev = await client.query(
-          `SELECT sync_revision FROM pharmacies WHERE id = $1`,
-          [pharmacyId]
-        );
-        syncRevision = Number(curRev.rows[0]?.sync_revision ?? 1);
+      const curMeta = await client.query(
+        `SELECT sync_revision, next_sale_seq FROM pharmacies WHERE id = $1`,
+        [pharmacyId]
+      );
+      if ((curMeta.rowCount ?? 0) > 0) {
+        if (appliedIds.length === 0) {
+          syncRevision = Number(curMeta.rows[0].sync_revision ?? 1);
+        }
+        nextSaleSeq = Math.max(1001, Number(curMeta.rows[0].next_sale_seq ?? 1001));
       }
     } finally {
       client.release();
@@ -646,6 +666,8 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
       skippedDuplicateIds,
       conflicts,
       syncRevision,
+      nextSaleSeq,
+      ...(Object.keys(reassignedReceipts).length > 0 ? { reassignedReceipts } : {}),
       serverTimestamp: new Date().toISOString(),
     };
   }
@@ -670,7 +692,8 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
     client: pg.PoolClient,
     pharmacyId: string,
     op: SyncOperation,
-    actor: AppUser
+    actor: AppUser,
+    reassignedReceipts: Record<string, string>
   ): Promise<void> {
     const payload = op.payload as Record<string, any>;
     const receivedAt = new Date().toISOString();
@@ -880,10 +903,69 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
         const incomingSale = payload.sale as SaleInvoice;
         await this.assertTenantIdFreeOrOwned(client, 'sales', incomingSale.id, pharmacyId);
 
+        // Lock pharmacy row to serialize concurrent receipt number allocation
+        const phSeqRes = await client.query(
+          `SELECT next_sale_seq FROM pharmacies WHERE id = $1 FOR UPDATE`,
+          [pharmacyId]
+        );
+        let nextSeq = Math.max(1001, Number(phSeqRes.rows[0]?.next_sale_seq ?? 1001));
+
+        const existingSaleRes = await client.query(
+          `SELECT data->>'receiptNumber' AS receipt_number FROM sales WHERE id = $1 AND pharmacy_id = $2`,
+          [incomingSale.id, pharmacyId]
+        );
+
+        let authoritativeReceipt: string;
+        let wasReassigned = false;
+
+        if ((existingSaleRes.rowCount ?? 0) > 0) {
+          authoritativeReceipt = String(
+            existingSaleRes.rows[0].receipt_number || incomingSale.receiptNumber || ''
+          ).trim();
+        } else {
+          const candidateReceipt = (incomingSale.receiptNumber ?? '').trim();
+          const collision = candidateReceipt
+            ? await client.query(
+                `SELECT 1 FROM sales WHERE pharmacy_id = $1 AND id <> $2 AND (data->>'receiptNumber') = $3 LIMIT 1`,
+                [pharmacyId, incomingSale.id, candidateReceipt]
+              )
+            : { rowCount: 1 };
+
+          if (!candidateReceipt || (collision.rowCount ?? 0) > 0) {
+            let assigned = '';
+            while (!assigned) {
+              const candidate = formatSaleReceiptNumber(nextSeq);
+              nextSeq += 1;
+              const check = await client.query(
+                `SELECT 1 FROM sales WHERE pharmacy_id = $1 AND (data->>'receiptNumber') = $2 LIMIT 1`,
+                [pharmacyId, candidate]
+              );
+              if ((check.rowCount ?? 0) === 0) {
+                assigned = candidate;
+              }
+            }
+            authoritativeReceipt = assigned;
+            reassignedReceipts[incomingSale.id] = assigned;
+            wasReassigned = true;
+          } else {
+            authoritativeReceipt = candidateReceipt;
+            const parsed = parseSaleReceiptSeq(candidateReceipt);
+            if (parsed !== null && parsed + 1 > nextSeq) {
+              nextSeq = parsed + 1;
+            }
+          }
+        }
+
+        await client.query(
+          `UPDATE pharmacies SET next_sale_seq = GREATEST(next_sale_seq, $1) WHERE id = $2`,
+          [nextSeq, pharmacyId]
+        );
+
         // Enforce canonical actor attribution & recompute COGS / netProfit from authoritative DB batches
         const sale: SaleInvoice = {
           ...incomingSale,
           pharmacyId,
+          receiptNumber: authoritativeReceipt,
           createdByUserId: actor.id,
           createdByUserName: actor.name,
         };
@@ -956,9 +1038,10 @@ export class PostgresPharmacyRepository implements IPharmacyRepository {
           action: 'SALE_CREATED',
           entityType: 'SaleInvoice',
           entityId: sale.id,
-          summary:
-            clientAudit?.summary ??
-            `بيع فاتورة ${sale.receiptNumber} بقيمة ${sale.totalAmount} ج.م (${sale.items.length} أصناف)`,
+          summary: wasReassigned
+            ? `بيع فاتورة ${sale.receiptNumber} بقيمة ${sale.totalAmount} ج.م (${sale.items.length} أصناف)`
+            : (clientAudit?.summary ??
+              `بيع فاتورة ${sale.receiptNumber} بقيمة ${sale.totalAmount} ج.م (${sale.items.length} أصناف)`),
           after: {
             receiptNumber: sale.receiptNumber,
             totalAmount: sale.totalAmount,

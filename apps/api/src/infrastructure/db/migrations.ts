@@ -2,12 +2,14 @@ import type pg from 'pg';
 import {
   LEGACY_ROLE_GRANTS,
   createPinVerifier,
+  deduplicateChronologicalSaleReceipts,
   isLegacyRole,
   normalizeRole,
   sanitizePermissionOverrides,
   validatePinFormat,
   type AppUser,
   type AuditLogEntry,
+  type SaleInvoice,
 } from '@pharma/shared-domain';
 import { hashPassword } from '../security/passwordHasher.js';
 
@@ -24,6 +26,7 @@ export async function runMigrations(pool: pg.Pool): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS sync_revision BIGINT NOT NULL DEFAULT 1;
+    ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS next_sale_seq INTEGER NOT NULL DEFAULT 1001;
     ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
     ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS rbac_migrated_at TIMESTAMPTZ;
 
@@ -89,6 +92,8 @@ export async function runMigrations(pool: pg.Pool): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_sales_pharmacy ON sales(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_receipt
+      ON sales (pharmacy_id, (data->>'receiptNumber'));
 
     CREATE TABLE IF NOT EXISTS stock_adjustments (
       id TEXT PRIMARY KEY,
@@ -209,6 +214,7 @@ export async function runMigrations(pool: pg.Pool): Promise<void> {
   `);
 
   await runRolesAndPermissionsDataMigration(pool);
+  await runSaleReceiptSequenceDataMigration(pool);
 }
 
 /**
@@ -450,6 +456,110 @@ export async function runRolesAndPermissionsDataMigration(pool: pg.Pool): Promis
          WHERE id = $2`,
         [ownerUserId, pharmacyId]
       );
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+/**
+ * Idempotent sale receipt sequence backfill & deduplication migration:
+ * - Reassigns any duplicate or empty `receiptNumber` chronologically within each pharmacy.
+ * - Advances `pharmacies.next_sale_seq` past the highest existing sequence number.
+ * - Never touches `audit_logs` (protected by append-only trigger `trg_audit_logs_immutable`).
+ */
+export async function runSaleReceiptSequenceDataMigration(pool: pg.Pool): Promise<void> {
+  const candidates = await pool.query(`
+    SELECT DISTINCT p.id
+    FROM pharmacies p
+    WHERE EXISTS (
+      SELECT 1 FROM sales s
+      WHERE s.pharmacy_id = p.id
+        AND (COALESCE(TRIM(s.data->>'receiptNumber'), '') = '')
+    )
+    OR EXISTS (
+      SELECT 1 FROM sales s
+      WHERE s.pharmacy_id = p.id
+      GROUP BY s.data->>'receiptNumber'
+      HAVING COUNT(*) > 1
+    )
+    OR (
+      p.next_sale_seq <= 1001
+      AND EXISTS (SELECT 1 FROM sales s WHERE s.pharmacy_id = p.id)
+    )
+  `);
+
+  for (const row of candidates.rows) {
+    const pharmacyId = String(row.id);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const phRes = await client.query(
+        `SELECT id, next_sale_seq FROM pharmacies WHERE id = $1 FOR UPDATE`,
+        [pharmacyId]
+      );
+      if ((phRes.rowCount ?? 0) === 0) {
+        await client.query('COMMIT');
+        continue;
+      }
+      const currentNextSeq = Number(phRes.rows[0].next_sale_seq ?? 1001);
+
+      const salesRes = await client.query(
+        `SELECT id, data, created_at
+         FROM sales
+         WHERE pharmacy_id = $1
+         ORDER BY created_at ASC, id ASC
+         FOR UPDATE`,
+        [pharmacyId]
+      );
+
+      const salesList: SaleInvoice[] = salesRes.rows.map((sRow) => {
+        const data = (sRow.data ?? {}) as SaleInvoice;
+        const createdAt =
+          data.createdAt && data.createdAt.trim()
+            ? data.createdAt
+            : new Date(sRow.created_at).toISOString();
+        return {
+          ...data,
+          id: String(sRow.id),
+          pharmacyId,
+          createdAt,
+        };
+      });
+
+      const deduped = deduplicateChronologicalSaleReceipts(salesList, currentNextSeq);
+      const reassignedIds = Object.keys(deduped.reassigned);
+
+      if (reassignedIds.length > 0) {
+        for (const updatedSale of deduped.sales) {
+          if (deduped.reassigned[updatedSale.id]) {
+            await client.query(
+              `UPDATE sales SET data = $1 WHERE id = $2 AND pharmacy_id = $3`,
+              [JSON.stringify(updatedSale), updatedSale.id, pharmacyId]
+            );
+          }
+        }
+        await client.query(
+          `UPDATE pharmacies
+           SET next_sale_seq = GREATEST(next_sale_seq, $1),
+               sync_revision = sync_revision + 1
+           WHERE id = $2`,
+          [deduped.nextSaleSeq, pharmacyId]
+        );
+      } else {
+        await client.query(
+          `UPDATE pharmacies
+           SET next_sale_seq = GREATEST(next_sale_seq, $1)
+           WHERE id = $2`,
+          [deduped.nextSaleSeq, pharmacyId]
+        );
+      }
 
       await client.query('COMMIT');
     } catch (err) {

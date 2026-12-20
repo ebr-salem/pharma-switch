@@ -5,6 +5,7 @@ import {
   BadgePercent,
   Camera,
   Check,
+  Eye,
   FileText,
   Gift,
   Phone,
@@ -26,6 +27,7 @@ import {
   roundMoney,
   scoreCatalogItemForQuery,
   type Product,
+  type PurchaseInvoice,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import {
@@ -33,6 +35,7 @@ import {
   type PurchaseDraftItem,
 } from '../../application/OfflinePharmacyService';
 import { CameraScannerModal } from '../components/CameraScannerModal';
+import { PurchaseInvoiceDetailsModal } from '../components/InvoiceDetailsModal';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { BidiText } from '../components/BidiText';
 import { ActionTooltip, IconActionButton } from '../components/ActionControls';
@@ -111,6 +114,7 @@ export const PurchasesPage: React.FC = () => {
   // Pay Supplier Modal
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
   const [paySupplierAmt, setPaySupplierAmt] = useState('');
+  const [selectedPurchase, setSelectedPurchase] = useState<PurchaseInvoice | null>(null);
 
   const activeSupplierId = selectedSupplierId || suppliers[0]?.id || '';
 
@@ -1406,7 +1410,13 @@ export const PurchasesPage: React.FC = () => {
               <div key={pur.id} className="ps-card overflow-hidden">
                 <div className="px-4 py-3 bg-ps-recessed border-b border-ps-border flex items-start sm:items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="ps-stamp bg-white font-bold">{pur.invoiceNumber}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPurchase(pur)}
+                      className="ps-stamp bg-white font-bold hover:border-brand-600 hover:text-brand-800 transition-colors cursor-pointer"
+                    >
+                      {pur.invoiceNumber}
+                    </button>
                     <span className="font-extrabold text-sm text-ps-navy">
                       {pur.supplierName}
                     </span>
@@ -1419,9 +1429,19 @@ export const PurchasesPage: React.FC = () => {
                       ({new Date(pur.createdAt).toLocaleDateString(locale === 'en' ? 'en-EG' : 'ar-EG')})
                     </span>
                   </div>
-                  <div className="font-black text-base text-brand-800 ps-num">
-                    {formatMoney(pur.subtotalCost, locale)}{' '}
-                    <span className="text-xs font-bold">{currencyLabel}</span>
+                  <div className="flex items-center gap-3 ps-num">
+                    <div className="font-black text-base text-brand-800">
+                      {formatMoney(pur.subtotalCost, locale)}{' '}
+                      <span className="text-xs font-bold">{currencyLabel}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPurchase(pur)}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 hover:border-brand-300 border border-ps-strong text-brand-800 text-xs font-extrabold inline-flex items-center gap-1 transition-colors shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t(locale, 'تفاصيل الفاتورة', 'Details')}</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1643,6 +1663,11 @@ export const PurchasesPage: React.FC = () => {
           </form>
         </div>
       )}
+
+      <PurchaseInvoiceDetailsModal
+        purchase={selectedPurchase}
+        onClose={() => setSelectedPurchase(null)}
+      />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertOctagon,
@@ -8,10 +8,13 @@ import {
   Ban,
   Banknote,
   CheckCircle2,
+  Eye,
   Lock,
   PackageSearch,
+  Receipt,
   TrendingUp,
   Truck,
+  X,
 } from 'lucide-react';
 import {
   computeDailyOwnerSummary,
@@ -20,14 +23,19 @@ import {
   getRoleLabelArabic,
   getRoleLabelEnglish,
   hasPermission,
+  type SaleInvoice,
 } from '@pharma/shared-domain';
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { useApp } from '../context/AppContext';
 import { BidiText } from '../components/BidiText';
+import { SaleInvoiceDetailsModal } from '../components/InvoiceDetailsModal';
 import { formatMoney, t } from '../i18n/teamTranslations';
 
 export const DashboardPage: React.FC = () => {
   const { activePharmacy, activeUser, pharmacyUsers, jumpToSection, locale } = useApp();
+  const [todayInvoicesOpen, setTodayInvoicesOpen] = useState(false);
+  const [todayEmployeeFilter, setTodayEmployeeFilter] = useState<string>('ALL');
+  const [selectedSale, setSelectedSale] = useState<SaleInvoice | null>(null);
 
   const products =
     useLiveQuery(async () => {
@@ -71,6 +79,31 @@ export const DashboardPage: React.FC = () => {
     : false;
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todaySales = useMemo(
+    () =>
+      sales
+        .filter((s) => s.createdAt.slice(0, 10) === todayIso)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [sales, todayIso]
+  );
+
+  const filteredTodaySales = useMemo(() => {
+    if (todayEmployeeFilter === 'ALL') return todaySales;
+    return todaySales.filter((s) => s.createdByUserId === todayEmployeeFilter);
+  }, [todaySales, todayEmployeeFilter]);
+
+  useEffect(() => {
+    if (!todayInvoicesOpen || selectedSale) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setTodayInvoicesOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [todayInvoicesOpen, selectedSale]);
+
   const teamToday = useMemo(() => {
     if (!canSeeEmployeePerf) return null;
     return computeEmployeeAccountabilityReport({
@@ -150,6 +183,17 @@ export const DashboardPage: React.FC = () => {
                 </>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTodayEmployeeFilter('ALL');
+                setTodayInvoicesOpen(true);
+              }}
+              className="mt-2 text-xs ps-link"
+            >
+              <span>{t(locale, 'عرض فواتير اليوم', "View today's invoices")}</span>
+              <NavArrow className="w-3.5 h-3.5 shrink-0" />
+            </button>
           </div>
         </div>
 
@@ -337,6 +381,19 @@ export const DashboardPage: React.FC = () => {
                     <div className="text-[10px] text-ps-muted font-bold">
                       {emp.completedSalesCount} {t(locale, 'فاتورة', 'inv')}
                     </div>
+                    {(emp.completedSalesCount > 0 || emp.returnedSalesCount > 0 || emp.voidedSalesCount > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTodayEmployeeFilter(emp.userId);
+                          setTodayInvoicesOpen(true);
+                        }}
+                        className="mt-0.5 text-[11px] ps-link inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3 shrink-0" />
+                        <span>{t(locale, 'عرض الفواتير', 'Invoices')}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -486,6 +543,163 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Today's Sales Invoices List Popup */}
+      {todayInvoicesOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="today-invoices-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setTodayInvoicesOpen(false);
+          }}
+          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="ps-modal-panel bg-white w-full sm:max-w-2xl rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[88vh] flex flex-col">
+            <div className="bg-ps-dark text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Receipt className="w-4 h-4 text-brand-400 shrink-0" />
+                <h3 id="today-invoices-modal-title" className="font-extrabold text-sm truncate">
+                  {t(locale, 'فواتير مبيعات اليوم', "Today's Sales Invoices")}
+                </h3>
+                <span className="ps-stamp-dark font-bold">{todayIso}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTodayInvoicesOpen(false)}
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
+
+            {canSeeEmployeePerf && (
+              <div className="px-4 sm:px-5 py-2.5 bg-ps-recessed border-b border-ps-border flex items-center justify-between gap-2 flex-wrap shrink-0">
+                <span className="text-xs font-extrabold text-ps-navy ps-num">
+                  {filteredTodaySales.length} {t(locale, 'فاتورة', 'invoice(s)')}
+                </span>
+                <select
+                  aria-label={t(locale, 'تصفية حسب الموظف', 'Filter by employee')}
+                  value={todayEmployeeFilter}
+                  onChange={(e) => setTodayEmployeeFilter(e.target.value)}
+                  className="ps-select text-xs min-h-[38px] py-1.5 w-full sm:w-52 bg-white"
+                >
+                  <option value="ALL">
+                    {t(locale, `كل الموظفين (${todaySales.length})`, `All employees (${todaySales.length})`)}
+                  </option>
+                  {pharmacyUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="overflow-y-auto flex-1 min-h-0 divide-y divide-ps-border bg-white safe-sheet-bottom sm:pb-0">
+              {filteredTodaySales.length === 0 ? (
+                <div className="p-8 text-center space-y-1.5">
+                  <Receipt className="w-6 h-6 text-slate-400 mx-auto" />
+                  <p className="text-xs font-bold text-ps-muted">
+                    {t(locale, 'لا توجد فواتير مبيعات مسجلة اليوم.', 'No sales invoices recorded today.')}
+                  </p>
+                </div>
+              ) : (
+                filteredTodaySales.map((sale) => {
+                  const itemsList = sale.items ?? [];
+                  const previewText = itemsList
+                    .map((i) => i.productName)
+                    .join(locale === 'en' ? ', ' : ' ، ');
+                  return (
+                    <div
+                      key={sale.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedSale(sale)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedSale(sale);
+                        }
+                      }}
+                      className="px-4 sm:px-5 py-3 space-y-1.5 text-xs ps-num hover:bg-ps-recessed/70 transition-colors cursor-pointer focus-visible:outline-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <span className="ps-stamp font-bold">{sale.receiptNumber}</span>
+                          <span className="text-[11px] text-ps-muted font-semibold">
+                            {new Date(sale.createdAt).toLocaleTimeString(
+                              locale === 'en' ? 'en-EG' : 'ar-EG',
+                              { hour: '2-digit', minute: '2-digit' }
+                            )}
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-700 truncate max-w-[140px]">
+                            • <BidiText text={sale.createdByUserName} />
+                          </span>
+                          {sale.status !== 'COMPLETED' && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 border border-red-300 text-[10px] font-extrabold">
+                              {sale.status === 'RETURNED'
+                                ? t(locale, 'مرتجع', 'Returned')
+                                : t(locale, 'ملغاة', 'Voided')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-black text-sm text-brand-800">
+                          {formatMoney(sale.totalAmount, locale)} {currencyLabel}
+                        </span>
+                      </div>
+
+                      {canSeePayments && (sale.payments ?? []).length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {(sale.payments ?? []).map((p, idx) => (
+                            <span
+                              key={`${sale.id}-dash-pay-${idx}`}
+                              className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[10px] font-extrabold"
+                            >
+                              {getPaymentMethodLabel(p.method, locale)}: {formatMoney(p.amount, locale)}{' '}
+                              {currencyLabel}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <div className="text-ps-muted font-semibold truncate min-w-0">
+                          <span className="text-ps-navy font-extrabold">
+                            {itemsList.length} {t(locale, 'أصناف', 'items')}
+                          </span>
+                          {previewText ? (
+                            <>
+                              {' • '}
+                              <BidiText text={previewText} />
+                            </>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedSale(sale);
+                          }}
+                          className="ps-link text-[11px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t(locale, 'عرض الفاتورة', 'View Invoice')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Sale Invoice Details Popup */}
+      <SaleInvoiceDetailsModal sale={selectedSale} onClose={() => setSelectedSale(null)} />
     </div>
   );
 };

@@ -26,6 +26,7 @@ export interface CloudSnapshot {
   adjustments: StockAdjustment[];
   auditLogs: AuditLogEntry[];
   syncRevision?: number;
+  nextSaleSeq?: number;
   serverTimestamp?: string;
 }
 
@@ -368,6 +369,8 @@ export class ApiClient {
     skippedDuplicateIds: string[];
     conflicts: { operationId: string; reason: string }[];
     syncRevision: number;
+    nextSaleSeq?: number;
+    reassignedReceipts?: Record<string, string>;
     serverTimestamp: string;
   }> {
     return this.request('/api/sync/push', {

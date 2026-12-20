@@ -3,14 +3,18 @@ import {
   allocateFefoForSale,
   calculatePurchaseLineCost,
   computeDailyOwnerSummary,
+  computeNextSaleReceiptSeq,
+  deduplicateChronologicalSaleReceipts,
   formatStockArabic,
   getBaseUnitsPerBox,
   getUnitPriceFromBoxPrice,
   inspectProductBatches,
+  parseSaleReceiptSeq,
   toBaseUnits,
   buildDemoPharmacyDataset,
   type Batch,
   type Product,
+  type SaleInvoice,
 } from '../index.js';
 
 describe('Pharmacy Pure Domain Core', () => {
@@ -144,5 +148,44 @@ describe('Pharmacy Pure Domain Core', () => {
     expect(summary.expiredBatches.length).toBeGreaterThanOrEqual(1);
     expect(summary.expiringSoonBatches.length).toBeGreaterThanOrEqual(1);
     expect(summary.lowStockItems.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('parses, computes next, and deduplicates pharmacy sale receipt numbers chronologically', () => {
+    expect(parseSaleReceiptSeq('S-1001')).toBe(1001);
+    expect(parseSaleReceiptSeq(' s-42 ')).toBe(42);
+    expect(parseSaleReceiptSeq('CUSTOM-1')).toBeNull();
+    expect(parseSaleReceiptSeq('')).toBeNull();
+
+    expect(computeNextSaleReceiptSeq([])).toBe(1001);
+    expect(computeNextSaleReceiptSeq([{ receiptNumber: 'S-1001' }, { receiptNumber: 'S-1002' }])).toBe(1003);
+    // Staff device with 0 visible sales still honors server-supplied minNextSeq
+    expect(computeNextSaleReceiptSeq([], 1002)).toBe(1002);
+
+    const demo = buildDemoPharmacyDataset('ph-seq-test', new Date('2026-12-20T12:00:00Z'));
+    const ownerSale: SaleInvoice = {
+      ...demo.sales[0],
+      id: 'sale-owner-first',
+      receiptNumber: 'S-1001',
+      totalAmount: 62,
+      createdAt: '2026-12-20T12:04:38.521Z',
+    };
+    const staffSale: SaleInvoice = {
+      ...demo.sales[1],
+      id: 'sale-staff-second',
+      receiptNumber: 'S-1001',
+      totalAmount: 124,
+      createdAt: '2026-12-20T12:13:44.703Z',
+    };
+
+    const firstRun = deduplicateChronologicalSaleReceipts([staffSale, ownerSale], 1001);
+    expect(firstRun.sales.find((s) => s.id === 'sale-owner-first')?.receiptNumber).toBe('S-1001');
+    expect(firstRun.sales.find((s) => s.id === 'sale-staff-second')?.receiptNumber).toBe('S-1002');
+    expect(firstRun.reassigned).toEqual({ 'sale-staff-second': 'S-1002' });
+    expect(firstRun.nextSaleSeq).toBe(1003);
+
+    // Idempotent second run changes nothing
+    const secondRun = deduplicateChronologicalSaleReceipts(firstRun.sales, firstRun.nextSaleSeq);
+    expect(Object.keys(secondRun.reassigned)).toHaveLength(0);
+    expect(secondRun.nextSaleSeq).toBe(1003);
   });
 });

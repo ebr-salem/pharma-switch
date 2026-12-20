@@ -2,6 +2,8 @@ import {
   allocateFefoForSale,
   buildDemoPharmacyDataset,
   calculatePurchaseLineCost,
+  computeNextSaleReceiptSeq,
+  formatSaleReceiptNumber,
   getBaseUnitsPerBox,
   hasAnyPermission,
   hasPermission,
@@ -84,6 +86,10 @@ export class OfflinePharmacyService {
 
   private static revisionKey(pharmacyId: string): string {
     return `syncRevision:${pharmacyId}`;
+  }
+
+  private static nextSaleSeqKey(pharmacyId: string): string {
+    return `nextSaleSeq:${pharmacyId}`;
   }
 
   static async hydrateSnapshotToLocal(
@@ -180,6 +186,14 @@ export class OfflinePharmacyService {
             value: String(snapshot.syncRevision),
           });
         }
+        const nextSaleSeq = computeNextSaleReceiptSeq(
+          snapshot.sales ?? [],
+          snapshot.nextSaleSeq ?? 1001
+        );
+        await localDb.meta.put({
+          key: this.nextSaleSeqKey(pid),
+          value: String(nextSaleSeq),
+        });
         if (snapshot.serverTimestamp) {
           await localDb.meta.put({ key: 'lastSyncedAt', value: snapshot.serverTimestamp });
         }
@@ -326,13 +340,26 @@ export class OfflinePharmacyService {
 
     const nowIso = new Date().toISOString();
     const saleId = uuid();
-    const count = await localDb.sales.where('pharmacyId').equals(pharmacyId).count();
-    const receiptNumber = `S-${1001 + count}`;
 
     const saleInvoice = await localDb.transaction(
       'rw',
-      [localDb.batches, localDb.sales, localDb.auditLogs, localDb.syncQueue],
+      [localDb.batches, localDb.sales, localDb.auditLogs, localDb.syncQueue, localDb.meta],
       async () => {
+        const [existingSales, storedSeqRec] = await Promise.all([
+          localDb.sales.where('pharmacyId').equals(pharmacyId).toArray(),
+          localDb.meta.get(this.nextSaleSeqKey(pharmacyId)),
+        ]);
+        const existingReceipts = new Set(existingSales.map((s) => s.receiptNumber));
+        let seq = computeNextSaleReceiptSeq(existingSales, Number(storedSeqRec?.value ?? 1001));
+        while (existingReceipts.has(formatSaleReceiptNumber(seq))) {
+          seq += 1;
+        }
+        const receiptNumber = formatSaleReceiptNumber(seq);
+        await localDb.meta.put({
+          key: this.nextSaleSeqKey(pharmacyId),
+          value: String(seq + 1),
+        });
+
         const saleItems: SaleInvoiceItem[] = [];
         let subtotal = 0;
         let itemDiscountsTotal = 0;
@@ -1312,10 +1339,33 @@ export class OfflinePharmacyService {
 
           await localDb.meta.put({ key: 'lastSyncedAt', value: res.serverTimestamp });
 
+          if (typeof res.nextSaleSeq === 'number' && res.nextSaleSeq >= 1001) {
+            const curSeqRec = await localDb.meta.get(this.nextSaleSeqKey(pharmacyId));
+            const mergedSeq = Math.max(Number(curSeqRec?.value ?? 1001), res.nextSaleSeq);
+            await localDb.meta.put({
+              key: this.nextSaleSeqKey(pharmacyId),
+              value: String(mergedSeq),
+            });
+          }
+
+          let hasReassignedReceipts = false;
+          if (res.reassignedReceipts && Object.keys(res.reassignedReceipts).length > 0) {
+            hasReassignedReceipts = true;
+            for (const [saleId, newReceipt] of Object.entries(res.reassignedReceipts)) {
+              const existingSale = await localDb.sales.get(saleId);
+              if (existingSale) {
+                existingSale.receiptNumber = newReceipt;
+                await localDb.sales.put(existingSale);
+              }
+            }
+            forcePull = true;
+          }
+
           // Fast-path optimization: if this device was already in sync with localRevBeforePush
           // and our applied ops account for 100% of the server revision increment, no remote changes exist.
           if (
             !forcePull &&
+            !hasReassignedReceipts &&
             localRevBeforePush > 0 &&
             res.conflicts.length === 0 &&
             res.syncRevision === localRevBeforePush + res.appliedIds.length &&
@@ -1395,7 +1445,7 @@ export class OfflinePharmacyService {
     const pharmacy = await localDb.pharmacies.get(pharmacyId);
     if (!pharmacy) throw new Error('لا توجد بيانات صيدلية للتصدير.');
 
-    const [users, suppliers, products, batches, purchases, sales, adjustments, auditLogs] =
+    const [users, suppliers, products, batches, purchases, sales, adjustments, auditLogs, seqRec] =
       await Promise.all([
         localDb.users.where('pharmacyId').equals(pharmacyId).toArray(),
         localDb.suppliers.where('pharmacyId').equals(pharmacyId).toArray(),
@@ -1405,7 +1455,10 @@ export class OfflinePharmacyService {
         localDb.sales.where('pharmacyId').equals(pharmacyId).toArray(),
         localDb.adjustments.where('pharmacyId').equals(pharmacyId).toArray(),
         localDb.auditLogs.where('pharmacyId').equals(pharmacyId).toArray(),
+        localDb.meta.get(this.nextSaleSeqKey(pharmacyId)),
       ]);
+
+    const nextSaleSeq = computeNextSaleReceiptSeq(sales, Number(seqRec?.value ?? 1001));
 
     return {
       pharmacy,
@@ -1417,6 +1470,7 @@ export class OfflinePharmacyService {
       sales,
       adjustments,
       auditLogs,
+      nextSaleSeq,
       serverTimestamp: new Date().toISOString(),
     };
   }

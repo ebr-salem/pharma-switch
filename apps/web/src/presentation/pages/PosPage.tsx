@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  Eye,
   History,
   Minus,
   Pin,
@@ -47,6 +48,7 @@ import {
   playSuccessChime,
 } from '../../infrastructure/scanner/audioFeedback';
 import { CameraScannerModal } from '../components/CameraScannerModal';
+import { SaleInvoiceDetailsModal } from '../components/InvoiceDetailsModal';
 import { BidiText } from '../components/BidiText';
 import { ActionTooltip } from '../components/ActionControls';
 import { useApp } from '../context/AppContext';
@@ -66,6 +68,7 @@ export const PosPage: React.FC = () => {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedSale, setSelectedSale] = useState<SaleInvoice | null>(null);
   const [lastCompletedSale, setLastCompletedSale] = useState<SaleInvoice | null>(null);
 
   // Split payment state inside drawer
@@ -272,7 +275,10 @@ export const PosPage: React.FC = () => {
     [products, addProductToCart, showToast, locale]
   );
 
-  useHardwareBarcodeScanner(handleBarcodeDetected, !scannerOpen && !paymentModalOpen);
+  useHardwareBarcodeScanner(
+    handleBarcodeDetected,
+    !scannerOpen && !paymentModalOpen && !historyOpen && !selectedSale
+  );
 
   const pinnedProducts = useMemo(
     () => products.filter((p) => isProductPinned(p)),
@@ -392,18 +398,20 @@ export const PosPage: React.FC = () => {
   );
 
   useEffect(() => {
+    const anyModalOpen = paymentModalOpen || historyOpen || Boolean(selectedSale);
     const onKey = (e: KeyboardEvent) => {
+      if (anyModalOpen) return;
       if (e.key === 'F2') {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'F9' && cart.length > 0 && !paymentModalOpen) {
+      } else if (e.key === 'F9' && cart.length > 0) {
         e.preventDefault();
         void executeCheckout([{ method: 'CASH', amount: cartNetTotal }]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cart.length, cartNetTotal, executeCheckout, paymentModalOpen]);
+  }, [cart.length, cartNetTotal, executeCheckout, paymentModalOpen, historyOpen, selectedSale]);
 
   const handleReturnOrVoid = async (saleId: string, mode: 'RETURN' | 'VOID') => {
     if (!activePharmacy || !activeUser) return;
@@ -510,7 +518,7 @@ export const PosPage: React.FC = () => {
                 aria-label={t(locale, 'سجل الفواتير والمرتجعات', 'Recent sales & returns')}
               >
                 <History className="w-5 h-5 shrink-0 text-ps-muted" />
-                <span className="hidden sm:inline">{t(locale, 'المرتجعات', 'Returns')}</span>
+                <span className="hidden sm:inline">{t(locale, 'الفواتير', 'Invoices')}</span>
               </button>
             </ActionTooltip>
           </div>
@@ -530,13 +538,23 @@ export const PosPage: React.FC = () => {
                   </span>
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setLastCompletedSale(null)}
-                className="text-xs ps-link text-emerald-800 hover:text-emerald-950 decoration-emerald-700/70 shrink-0"
-              >
-                {t(locale, 'إخفاء', 'Hide')}
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSale(lastCompletedSale)}
+                  className="text-xs ps-link text-emerald-900 hover:text-emerald-950 decoration-emerald-700/70 inline-flex items-center gap-1 shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t(locale, 'عرض الفاتورة', 'View Invoice')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLastCompletedSale(null)}
+                  className="text-xs ps-link text-emerald-800 hover:text-emerald-950 decoration-emerald-700/70 shrink-0"
+                >
+                  {t(locale, 'إخفاء', 'Hide')}
+                </button>
+              </div>
             </div>
           )}
 
@@ -1292,8 +1310,14 @@ export const PosPage: React.FC = () => {
                 recentSales.map((sale) => (
                   <div key={sale.id} className="pt-3 first:pt-0 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <span className="ps-stamp font-bold">{sale.receiptNumber}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSale(sale)}
+                        className="flex items-center gap-2 text-start group rounded focus-visible:outline-2"
+                      >
+                        <span className="ps-stamp font-bold group-hover:border-brand-600 group-hover:text-brand-800 transition-colors">
+                          {sale.receiptNumber}
+                        </span>
                         <span className="text-xs text-ps-muted font-semibold">
                           {new Date(sale.createdAt).toLocaleTimeString(
                             locale === 'en' ? 'en-EG' : 'ar-EG',
@@ -1301,7 +1325,7 @@ export const PosPage: React.FC = () => {
                           )}{' '}
                           • {sale.createdByUserName}
                         </span>
-                      </div>
+                      </button>
                       <div className="flex items-center gap-2 ps-num">
                         <span className="font-black text-sm text-brand-800">
                           {sale.totalAmount} {currencyLabel}
@@ -1344,29 +1368,35 @@ export const PosPage: React.FC = () => {
                         .join(locale === 'en' ? ', ' : ' ، ')}
                     </div>
 
-                    {sale.status === 'COMPLETED' && (canReturn || canVoid) && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {canReturn && (
-                          <button
-                            type="button"
-                            onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{t(locale, 'مرتجع عميل', 'Customer Return')}</span>
-                          </button>
-                        )}
-                        {canVoid && (
-                          <button
-                            type="button"
-                            onClick={() => void handleReturnOrVoid(sale.id, 'VOID')}
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 text-xs font-extrabold transition-colors"
-                          >
-                            {t(locale, 'إلغاء الفاتورة', 'Void Invoice')}
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSale(sale)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-900 border border-brand-200 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t(locale, 'عرض الفاتورة', 'View Details')}</span>
+                      </button>
+                      {sale.status === 'COMPLETED' && canReturn && (
+                        <button
+                          type="button"
+                          onClick={() => void handleReturnOrVoid(sale.id, 'RETURN')}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{t(locale, 'مرتجع عميل', 'Customer Return')}</span>
+                        </button>
+                      )}
+                      {sale.status === 'COMPLETED' && canVoid && (
+                        <button
+                          type="button"
+                          onClick={() => void handleReturnOrVoid(sale.id, 'VOID')}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 text-xs font-extrabold transition-colors"
+                        >
+                          {t(locale, 'إلغاء الفاتورة', 'Void Invoice')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -1374,6 +1404,9 @@ export const PosPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Full Sale Invoice Details Popup */}
+      <SaleInvoiceDetailsModal sale={selectedSale} onClose={() => setSelectedSale(null)} />
     </div>
   );
 };

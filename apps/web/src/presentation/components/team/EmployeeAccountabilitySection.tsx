@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, Lock, Users, X } from 'lucide-react';
+import { BarChart3, Eye, Lock, Users, X } from 'lucide-react';
 import {
   computeEmployeeAccountabilityReport,
   getRoleLabelArabic,
@@ -8,9 +8,12 @@ import {
   hasAnyPermission,
   hasPermission,
   type PaymentMethod,
+  type SaleInvoice,
 } from '@pharma/shared-domain';
 import { localDb } from '../../../infrastructure/db/DexieDatabase';
 import { useApp } from '../../context/AppContext';
+import { BidiText } from '../BidiText';
+import { SaleInvoiceDetailsModal } from '../InvoiceDetailsModal';
 import { formatMoney, t, type Locale } from '../../i18n/teamTranslations';
 import { focusAndHighlightElement } from '../../utils/sectionJump';
 
@@ -44,8 +47,14 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
 }) => {
   const { activePharmacy, activeUser, pharmacyUsers, locale } = useApp();
   const [period, setPeriod] = useState<PeriodPreset>('30D');
+  const [selectedSale, setSelectedSale] = useState<SaleInvoice | null>(null);
+  const [invoicesLimit, setInvoicesLimit] = useState<number>(25);
   const employeeBreakdownRef = useRef<HTMLDivElement | null>(null);
   const selectedInvoicesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setInvoicesLimit(25);
+  }, [selectedMemberId, period]);
 
   useEffect(() => {
     if (!focusSignal) return;
@@ -121,17 +130,20 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
 
   const displayedEmployees = selectedEmployee ? [selectedEmployee] : report.employees;
 
-  const filteredMemberSales = useMemo(() => {
-    if (!selectedEmployee) return [];
+  const filteredPeriodSales = useMemo(() => {
     return sales
       .filter((s) => {
-        if (s.createdByUserId !== selectedEmployee.userId) return false;
+        if (selectedEmployee && s.createdByUserId !== selectedEmployee.userId) return false;
         if (fromDateIso && s.createdAt.slice(0, 10) < fromDateIso) return false;
         return true;
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 25);
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [sales, selectedEmployee, fromDateIso]);
+
+  const visiblePeriodSales = useMemo(
+    () => filteredPeriodSales.slice(0, invoicesLimit),
+    [filteredPeriodSales, invoicesLimit]
+  );
 
   if (!canView) return null;
 
@@ -407,72 +419,148 @@ export const EmployeeAccountabilitySection: React.FC<EmployeeAccountabilitySecti
             ))}
           </div>
 
-          {/* Selected Employee Invoices */}
-          {selectedEmployee && (
-            <div
-              ref={selectedInvoicesRef}
-              data-testid="employee-invoices-section"
-              className="space-y-2 p-2 -mx-2 rounded-xl"
-            >
-              <div className="text-xs font-extrabold text-ps-navy ps-num">
-                {t(
-                  locale,
-                  `فواتير ${selectedEmployee.userName} (${filteredMemberSales.length})`,
-                  `${selectedEmployee.userName} Invoices (${filteredMemberSales.length})`
-                )}
-              </div>
-
-              {filteredMemberSales.length === 0 ? (
-                <p className="text-xs text-ps-muted font-semibold py-2">
-                  {t(locale, 'لا توجد مبيعات في هذه الفترة.', 'No sales in this period.')}
-                </p>
-              ) : (
-                <div className="divide-y divide-ps-border border border-ps-border rounded-lg overflow-hidden max-h-64 overflow-y-auto bg-white">
-                  {filteredMemberSales.map((s) => (
-                    <div
-                      key={s.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs ps-num"
-                    >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="ps-stamp font-bold">{s.receiptNumber}</span>
-                        <span className="text-[11px] text-ps-muted">
-                          {new Date(s.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'ar-EG', {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        {s.status !== 'COMPLETED' && (
-                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 text-[11px] font-extrabold">
-                            {s.status}
-                            {s.statusChangedByUserName ? ` • ${s.statusChangedByUserName}` : ''}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {canSeePayments &&
-                          (s.payments ?? []).map((p, i) => (
-                            <span
-                              key={`${s.id}-p-${i}`}
-                              className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              <span>{shortPaymentLabel(p.method, locale)}:</span>
-                              <span>{formatMoney(p.amount, locale)}</span>
-                            </span>
-                          ))}
-                        <span className="font-black text-ps-navy">
-                          {formatMoney(s.totalAmount, locale)} {currencyLabel}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          {/* Period / Selected Employee Invoices (always visible) */}
+          <div
+            ref={selectedInvoicesRef}
+            data-testid="employee-invoices-section"
+            className="space-y-2 p-2 -mx-2 rounded-xl"
+          >
+            <div className="text-xs font-extrabold text-ps-navy ps-num flex items-center justify-between gap-2 flex-wrap">
+              <span>
+                {selectedEmployee
+                  ? t(
+                      locale,
+                      `فواتير ${selectedEmployee.userName} (${filteredPeriodSales.length})`,
+                      `${selectedEmployee.userName} Invoices (${filteredPeriodSales.length})`
+                    )
+                  : t(
+                      locale,
+                      `فواتير المبيعات للفترة (${filteredPeriodSales.length})`,
+                      `Sales Invoices for Period (${filteredPeriodSales.length})`
+                    )}
+              </span>
+              {filteredPeriodSales.length > 0 && (
+                <span className="text-[11px] font-semibold text-ps-muted">
+                  {t(locale, 'اضغط على أي فاتورة لعرض التفاصيل والمنتجات', 'Click any invoice to view full details')}
+                </span>
               )}
             </div>
-          )}
+
+            {filteredPeriodSales.length === 0 ? (
+              <p className="text-xs text-ps-muted font-semibold py-2">
+                {t(locale, 'لا توجد مبيعات في هذه الفترة.', 'No sales in this period.')}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div className="divide-y divide-ps-border border border-ps-border rounded-lg overflow-hidden max-h-80 overflow-y-auto bg-white">
+                  {visiblePeriodSales.map((s) => {
+                    const itemsList = s.items ?? [];
+                    const previewText = itemsList.map((i) => i.productName).join(locale === 'en' ? ', ' : ' ، ');
+                    return (
+                      <div
+                        key={s.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedSale(s)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedSale(s);
+                          }
+                        }}
+                        className="px-3.5 py-2.5 flex flex-col gap-1.5 text-xs ps-num hover:bg-ps-recessed/70 transition-colors cursor-pointer focus-visible:outline-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap min-w-0">
+                            <span className="ps-stamp font-bold">{s.receiptNumber}</span>
+                            <span className="text-[11px] text-ps-muted">
+                              {new Date(s.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'ar-EG', {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                            {!selectedEmployee && (
+                              <span className="text-[11px] font-bold text-slate-700 truncate max-w-[140px]">
+                                • <BidiText text={s.createdByUserName} />
+                              </span>
+                            )}
+                            {s.status !== 'COMPLETED' && (
+                              <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 text-[11px] font-extrabold">
+                                {s.status}
+                                {s.statusChangedByUserName ? ` • ${s.statusChangedByUserName}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap ms-auto">
+                            {canSeePayments &&
+                              (s.payments ?? []).map((p, i) => (
+                                <span
+                                  key={`${s.id}-p-${i}`}
+                                  className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <span>{shortPaymentLabel(p.method, locale)}:</span>
+                                  <span>{formatMoney(p.amount, locale)}</span>
+                                </span>
+                              ))}
+                            <span className="font-black text-ps-navy">
+                              {formatMoney(s.totalAmount, locale)} {currencyLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="text-ps-muted font-semibold truncate min-w-0">
+                            <span className="text-ps-navy font-extrabold">
+                              {itemsList.length} {t(locale, 'أصناف', 'items')}
+                            </span>
+                            {previewText ? (
+                              <>
+                                {' • '}
+                                <BidiText text={previewText} />
+                              </>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSale(s);
+                            }}
+                            className="ps-link text-[11px] inline-flex items-center gap-1 shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t(locale, 'عرض الفاتورة', 'View Invoice')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredPeriodSales.length > invoicesLimit && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setInvoicesLimit((prev) => prev + 25)}
+                      className="ps-btn-secondary min-h-[38px] px-4 py-1.5 text-xs"
+                    >
+                      {t(
+                        locale,
+                        `عرض المزيد من الفواتير (${filteredPeriodSales.length - invoicesLimit} متبقية)`,
+                        `Show More Invoices (${filteredPeriodSales.length - invoicesLimit} left)`
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      <SaleInvoiceDetailsModal sale={selectedSale} onClose={() => setSelectedSale(null)} />
     </div>
   );
 };
