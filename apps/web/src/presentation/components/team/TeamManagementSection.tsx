@@ -9,7 +9,6 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
-  Phone,
   RefreshCw,
   Shield,
   Sliders,
@@ -39,10 +38,12 @@ import { OfflinePharmacyService } from '../../../application/OfflinePharmacyServ
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/teamTranslations';
 import { EgyptianPhoneInput } from '../EgyptianPhoneInput';
+import { CopyPhoneChip } from '../CopyPhoneChip';
 import { WhatsAppIcon } from '../WhatsAppIcon';
 import { IconActionButton, RowOverflowMenu, type OverflowMenuItem } from '../ActionControls';
 import { PermissionCustomizationModal } from './PermissionCustomizationModal';
 import { focusAndHighlightElement } from '../../utils/sectionJump';
+import { Badge, Button, Checkbox, Modal, SectionHeader, TextField } from '../ui';
 
 function generateStrongLocalPin(): string {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -231,31 +232,29 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   const canAddStaff = canCreateMember(activeUser, 'STAFF').allowed;
   const canAddAdmin = canCreateMember(activeUser, 'ADMIN').allowed;
 
-  const roleBadgeClass = (role: string) => {
-    if (role === 'OWNER') return 'bg-ps-dark text-white border-ps-dark';
-    if (role === 'ADMIN') return 'bg-sky-50 text-sky-900 border-sky-200';
-    return 'bg-slate-100 text-slate-700 border-slate-200';
+  const roleBadgeTone = (role: string): 'primary' | 'info' | 'neutral' => {
+    if (role === 'OWNER') return 'primary';
+    if (role === 'ADMIN') return 'info';
+    return 'neutral';
   };
 
   const statusBadge = (status: UserStatus) => {
     if (status === 'ACTIVE')
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 text-[10px] font-extrabold">
-          <CheckCircle2 className="w-3 h-3" />
+        <Badge tone="success" icon={<CheckCircle2 className="w-3 h-3" />}>
           {t(locale, 'نشط', 'Active')}
-        </span>
+        </Badge>
       );
     if (status === 'SUSPENDED')
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-950 border border-amber-200 text-[10px] font-extrabold">
-          <Ban className="w-3 h-3" />
+        <Badge tone="warning" icon={<Ban className="w-3 h-3" />}>
           {t(locale, 'موقوف', 'Suspended')}
-        </span>
+        </Badge>
       );
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-900 border border-red-200 text-[10px] font-extrabold">
+      <Badge tone="danger">
         {t(locale, 'مُزال (محفوظ للسجل)', 'Removed (archived)')}
-      </span>
+      </Badge>
     );
   };
 
@@ -553,71 +552,58 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
   };
 
   return (
-    <div className="ps-card overflow-hidden">
-      {/* Unified Deep Navy Medicine Carton Header */}
-      <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2.5 flex-wrap">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Shield className="w-4 h-4 text-brand-400 shrink-0" />
-          <div className="min-w-0">
-            <h3 className="font-extrabold text-sm text-white truncate">
-              {t(locale, 'إدارة الفريق والأدوار والصلاحيات', 'Team, Roles & Permissions')}
-            </h3>
+    <section className="space-y-3">
+      <SectionHeader
+        as="h3"
+        title={t(locale, 'إدارة الفريق والصلاحيات', 'Team & Permissions')}
+        subtitle={t(
+          locale,
+          'المالك بتحكم كامل، المدير بصلاحيات واسعة قابلة للتخصيص، والموظف للعمل اليومي',
+          'Owner has full control, Admin has customizable broad defaults, Staff handles daily counter tasks'
+        )}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <IconActionButton
+              placement="bottom"
+              disabled={!isOnline || loading}
+              onClick={() => void loadMembers()}
+              label={t(locale, 'تحديث قائمة الفريق', 'Refresh team roster')}
+              icon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
+            />
+
+            {canAddAdmin && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!isOnline}
+                icon={<Shield className="w-3.5 h-3.5 text-ink-secondary" />}
+                onClick={() => setAddRole('ADMIN')}
+              >
+                {t(locale, 'إضافة مدير', 'Add Admin')}
+              </Button>
+            )}
+
+            {canAddStaff && (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!isOnline}
+                icon={<UserPlus className="w-3.5 h-3.5" />}
+                onClick={() => setAddRole('STAFF')}
+              >
+                {t(locale, 'إضافة موظف', 'Add Staff')}
+              </Button>
+            )}
           </div>
-        </div>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <IconActionButton
-            variant="dark"
-            placement="bottom"
-            disabled={!isOnline || loading}
-            onClick={() => void loadMembers()}
-            label={t(locale, 'تحديث قائمة الفريق', 'Refresh team roster')}
-            icon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
-          />
-
-          {canAddStaff && (
-            <button
-              type="button"
-              disabled={!isOnline}
-              onClick={() => setAddRole('STAFF')}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span>{t(locale, 'إضافة موظف', 'Add Staff')}</span>
-            </button>
-          )}
-
-          {canAddAdmin && (
-            <button
-              type="button"
-              disabled={!isOnline}
-              onClick={() => setAddRole('ADMIN')}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <Shield className="w-3.5 h-3.5 shrink-0 text-brand-400" />
-              <span>{t(locale, 'إضافة مدير (Admin)', 'Add Admin')}</span>
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
-
-      <div className="p-4 sm:p-5 space-y-4">
-        <p className="text-xs text-ps-muted font-medium leading-relaxed">
-          {t(
-            locale,
-            'المالك يملك تحكماً كاملاً، والمدير (Admin) بصلاحيات واسعة قابلة للتخصيص، والموظف بصلاحيات العمل اليومي.',
-            'Owner has full control, Admin has customizable broad defaults, and Staff handles daily operations.'
-          )}
-        </p>
-
-      {/* Offline Notice */}
       {!isOnline && (
-        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950">
+        <div className="px-4 py-2.5 rounded-lg bg-warning-soft border border-warning-border text-xs font-medium text-warning">
           {t(
             locale,
-            'أنت غير متصل بالإنترنت — عرض آخر نسخة محفوظة. إضافة أو تعديل أعضاء الفريق يتطلب اتصالاً بالسحابة لضمان الأمان.',
-            'You are offline — showing cached roster. Team mutations require an active server connection.'
+            'أنت غير متصل — عرض آخر نسخة محفوظة. تعديل أعضاء الفريق يتطلب اتصالاً بالإنترنت.',
+            'Offline — showing cached roster. Team changes require an active internet connection.'
           )}
         </div>
       )}
@@ -648,49 +634,51 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
         return (
           <div
             ref={inviteBannerRef}
-            className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3"
+            className="p-4 rounded-[10px] bg-success-soft border border-success-border space-y-3"
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-xs font-extrabold text-emerald-950">
+              <div className="space-y-0.5">
+                <div className="text-sm font-semibold text-success">
                   {t(
                     locale,
-                    `تم إنشاء رمز الدعوة لـ "${issuedInvite.memberName}" (يُعرض مرة واحدة فقط)`,
-                    `Invite code created for "${issuedInvite.memberName}" (shown once only)`
+                    `رمز الدعوة لـ "${issuedInvite.memberName}" (يُعرض مرة واحدة)`,
+                    `Invite code for "${issuedInvite.memberName}" (shown once)`
                   )}
                 </div>
-                <div className="text-[11px] text-emerald-800 font-semibold mt-0.5">
+                <div className="text-xs text-ink-secondary flex flex-wrap items-center gap-1.5">
                   {issuedInvite.memberPhone ? (
                     <>
-                      {t(locale, 'موبايل العضو', 'Member phone')}:{' '}
-                      <span dir="ltr" className="ps-code font-bold">
-                        {issuedInvite.memberPhone}
-                      </span>{' '}
-                      •{' '}
+                      <span>{t(locale, 'موبايل العضو', 'Member phone')}:</span>
+                      <CopyPhoneChip phone={issuedInvite.memberPhone} />
+                      <span aria-hidden="true">•</span>
                     </>
                   ) : (
                     <>
-                      {t(locale, 'اسم المستخدم', 'Username')}:{' '}
-                      <span className="ps-code font-bold">{issuedInvite.username}</span> •{' '}
+                      <span>
+                        {t(locale, 'اسم المستخدم', 'Username')}:{' '}
+                        <span className="ps-code font-medium">{issuedInvite.username}</span>
+                      </span>
+                      <span aria-hidden="true">•</span>
                     </>
                   )}
-                  {t(locale, 'رقم الصيدلية', 'Pharmacy phone')}:{' '}
-                  <span className="ps-code font-bold">{activePharmacy.phone}</span>
+                  <span>{t(locale, 'رقم الصيدلية', 'Pharmacy phone')}:</span>
+                  <CopyPhoneChip phone={activePharmacy.phone} />
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIssuedInvite(null)}
-                className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center shrink-0"
+                aria-label={t(locale, 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-md text-ink-secondary hover:bg-white/70 flex items-center justify-center shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <span
                 dir="ltr"
-                className="ps-code px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-950 font-black text-base tracking-wider"
+                className="ps-code px-3 py-2 rounded-lg bg-surface border border-success-border text-ink-primary font-semibold text-base tracking-wider"
               >
                 {issuedInvite.code}
               </span>
@@ -701,7 +689,7 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                   onChange={setInviteWhatsAppPhone}
                   emitFormat="e164"
                   locale={locale}
-                  inputClassName="min-h-[36px] py-1.5 text-xs"
+                  inputClassName="min-h-[38px] py-1.5 text-xs"
                 />
               </div>
             </div>
@@ -711,14 +699,16 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                 href={waHref}
                 target="_blank"
                 rel="noreferrer"
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-success hover:opacity-90 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-opacity"
               >
                 <WhatsAppIcon className="w-4 h-4 shrink-0" />
                 <span>{t(locale, 'إرسال على واتساب', 'Send via WhatsApp')}</span>
               </a>
 
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Copy className="w-3.5 h-3.5" />}
                 onClick={() => {
                   void navigator.clipboard?.writeText(inviteMessage);
                   showToast(
@@ -726,38 +716,36 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                     'success'
                   );
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100/70 text-emerald-900 border border-emerald-300 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
               >
-                <Copy className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(locale, 'نسخ الرسالة والرابط', 'Copy Message & Link')}</span>
-              </button>
+                {t(locale, 'نسخ الرسالة والرابط', 'Copy Message & Link')}
+              </Button>
 
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Copy className="w-3.5 h-3.5" />}
                 onClick={() => {
                   void navigator.clipboard?.writeText(issuedInvite.code);
                   showToast(t(locale, 'تم نسخ رمز الدعوة', 'Invite code copied'), 'success');
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-100/80 hover:bg-emerald-200/70 text-emerald-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
               >
-                <Copy className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(locale, 'نسخ الرمز فقط', 'Copy Code Only')}</span>
-              </button>
+                {t(locale, 'نسخ الرمز فقط', 'Copy Code')}
+              </Button>
             </div>
 
-            <div className="text-[10px] text-emerald-800/90 font-semibold">
+            <p className="text-xs text-ink-secondary">
               {t(
                 locale,
-                'الرابط بيملأ رقم الصيدلية ورمز الدعوة تلقائياً للموظف، وبيولّد له رمز PIN قوي جوه جهازه بأمان بدون ما يتبعت في الشات.',
-                'The link pre-fills the pharmacy phone and invite code; a strong PIN is auto-generated locally on their device for safety.'
+                'الرابط يملأ رقم الصيدلية ورمز الدعوة تلقائياً للموظف، ويُولّد رمز PIN آمن على جهازه مباشرة.',
+                'The link pre-fills pharmacy phone and invite code; a strong PIN is generated locally on their device.'
               )}
-            </div>
+            </p>
           </div>
         );
       })()}
 
-      {/* Team Members Roster — Clean Divide-Y Rows (3 Main Icons + Overflow Menu) */}
-      <div className="border border-ps-border rounded-xl overflow-hidden divide-y divide-ps-border bg-white">
+      {/* Team Members Roster */}
+      <div className="bg-surface border border-border rounded-[10px] overflow-hidden divide-y divide-border">
         {displayedMembers.map((member) => {
           const status = getMemberStatus(member);
           const isSelf = member.id === activeUser.id;
@@ -871,19 +859,18 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
             <div
               key={member.id}
               data-testid={`team-member-row-${member.id}`}
-              className={`px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors ${
+              className={`px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
                 isSelf
-                  ? 'bg-brand-50/45 border-s-[3px] border-s-brand-600'
+                  ? 'bg-primary-soft/45'
                   : status !== 'ACTIVE'
-                    ? 'bg-slate-50/85 opacity-90'
-                    : 'bg-white hover:bg-ps-recessed/70'
+                    ? 'bg-subtle/50 opacity-90'
+                    : 'bg-surface hover:bg-subtle/35'
               }`}
             >
-              {/* Start side (Right in RTL): Activity quick button + Member Identity */}
-              <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                 <IconActionButton
                   label={t(locale, 'عرض النشاط والمبيعات', 'View Activity & Sales')}
-                  icon={<Activity className="w-4 h-4 text-brand-700" />}
+                  icon={<Activity className="w-4 h-4 text-primary" />}
                   onClick={() => onViewMemberActivity(member.id)}
                   data-testid={`member-action-activity-${member.id}`}
                   className="mt-0.5 sm:mt-0"
@@ -891,48 +878,36 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-extrabold text-sm text-ps-navy truncate">
+                    <span className="font-semibold text-sm text-ink-primary truncate">
                       {member.name}
                     </span>
                     {isSelf && (
-                      <span className="px-1.5 py-0.5 rounded bg-brand-600 text-white text-[11px] font-extrabold leading-none">
-                        {t(locale, 'أنت', 'You')}
-                      </span>
+                      <Badge tone="primary">{t(locale, 'أنت', 'You')}</Badge>
                     )}
-                    <span className={`px-2 py-0.5 rounded-md border text-[11px] font-extrabold leading-tight ${roleBadgeClass(member.role)}`}>
-                      {roleLabel}
-                    </span>
+                    <Badge tone={roleBadgeTone(member.role)}>{roleLabel}</Badge>
                     {statusBadge(status)}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ps-muted font-semibold">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
                     <span className="ps-code">@{member.username}</span>
                     {member.phone && (
-                      <span className="inline-flex items-center gap-0.5 text-slate-600 ps-code">
-                        <Phone className="w-3 h-3 shrink-0" />
-                        <span dir="ltr">{member.phone}</span>
-                      </span>
+                      <CopyPhoneChip phone={member.phone} />
                     )}
 
-                    {member.role !== 'OWNER' && (customGranted > 0 || customRevoked > 0) ? (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                    {member.role !== 'OWNER' && (customGranted > 0 || customRevoked > 0) && (
+                      <Badge tone="warning">
                         {t(
                           locale,
                           `مخصصة (+${customGranted}/-${customRevoked})`,
                           `Custom (+${customGranted}/-${customRevoked})`
                         )}
-                      </span>
-                    ) : member.role === 'ADMIN' ? (
-                      <span className="px-1.5 py-0.5 rounded bg-ps-recessed text-slate-600 border border-ps-border font-bold">
-                        {t(locale, 'الافتراضي للمدير', 'Default Admin')}
-                      </span>
-                    ) : null}
+                      </Badge>
+                    )}
 
                     {member.hasPendingInvite && (
-                      <span className="px-1.5 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 inline-flex items-center gap-1 font-bold">
-                        <KeyRound className="w-3 h-3 text-brand-700 shrink-0" />
+                      <Badge tone="info" icon={<KeyRound className="w-3 h-3" />}>
                         {t(locale, 'بانتظار التفعيل', 'Invite Pending')}
-                      </span>
+                      </Badge>
                     )}
 
                     {hasServerActivationState &&
@@ -940,24 +915,16 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                       !member.hasPendingInvite &&
                       status === 'ACTIVE' &&
                       member.role !== 'OWNER' && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 inline-flex items-center gap-1 font-bold">
-                          <KeyRound className="w-3 h-3 text-amber-700 shrink-0" />
-                          {t(locale, 'غير مفعّل بعد', 'Not Activated Yet')}
-                        </span>
+                        <Badge tone="warning" icon={<KeyRound className="w-3 h-3" />}>
+                          {t(locale, 'غير مفعّل بعد', 'Not Activated')}
+                        </Badge>
                       )}
-
-                    {!member.hasPin && status === 'ACTIVE' && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">
-                        {t(locale, 'بدون PIN بعد', 'No PIN yet')}
-                      </span>
-                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Management Controls: Permissions, Edit + Overflow Menu */}
               {(canCustomizePerms || canEdit || overflowItems.length > 0) && (
-                <div className="flex items-center justify-start sm:justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-ps-border/70">
+                <div className="flex items-center justify-start sm:justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border">
                   {canCustomizePerms && (
                     <IconActionButton
                       variant="brand"
@@ -998,65 +965,47 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
           );
         })}
       </div>
-      </div>
 
       {/* Add Staff / Add Admin Modal */}
-      {addRole && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={handleCreateMember}
-            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3 className="font-extrabold text-base text-ps-navy">
-                {addRole === 'ADMIN'
-                  ? t(locale, 'إضافة مدير إضافي (Admin)', 'Add Additional Admin')
-                  : t(locale, 'إضافة موظف جديد', 'Add Staff Member')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAddRole(null)}
-                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-2.5 rounded-xl bg-ps-recessed border border-ps-border text-[11px] text-slate-600 font-semibold leading-relaxed">
+      <Modal
+        isOpen={Boolean(addRole)}
+        onClose={() => setAddRole(null)}
+        title={
+          addRole === 'ADMIN'
+            ? t(locale, 'إضافة مدير إضافي (Admin)', 'Add Admin')
+            : t(locale, 'إضافة موظف جديد', 'Add Staff Member')
+        }
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="md"
+      >
+        {addRole && (
+          <form onSubmit={handleCreateMember} className="space-y-4">
+            <p className="p-3 rounded-lg bg-subtle border border-border text-xs text-ink-secondary leading-relaxed">
               {addRole === 'ADMIN'
                 ? t(
                     locale,
-                    'يحصل المدير تلقائياً على الصلاحيات الإدارية اليومية (المبيعات، التقارير، السجل، الموظفين، المخزون) ويمكنك تخصيصها بعد الإنشاء. لا يمكنه إنشاء مدير آخر أو المساس بحساب المالك.',
+                    'يحصل المدير تلقائياً على الصلاحيات الإدارية اليومية ويمكنك تخصيصها بعد الإنشاء. لا يمكنه إنشاء مدير آخر أو تعديل حساب المالك.',
                     'Admin receives broad default operational & reporting permissions (customizable anytime). Cannot create Admins or modify the Owner.'
                   )
                 : t(
                     locale,
-                    'يحصل الموظف على صلاحيات البيع اليومية والمرتجع وعرض مبيعاته الشخصية فقط، ويمكن للمالك أو المدير المخول إضافة صلاحيات المخزن.',
+                    'يحصل الموظف على صلاحيات البيع اليومية والمرتجع وعرض مبيعاته الشخصية فقط، ويمكن إضافة صلاحيات المخزن لاحقاً.',
                     'Staff receives daily POS, returns, and own-sales access by default. Inventory permissions can be granted separately.'
                   )}
-            </div>
+            </p>
 
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {t(locale, 'الاسم الكامل', 'Full Name')}
-              </label>
-              <input
-                type="text"
-                required
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder={t(locale, 'مثال: د. سارة علي', 'e.g. Dr. Sara Ali')}
-                className="ps-input font-bold"
-              />
-            </div>
+            <TextField
+              label={t(locale, 'الاسم الكامل', 'Full Name')}
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder={t(locale, 'مثال: د. سارة علي', 'e.g. Dr. Sara Ali')}
+            />
 
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium text-ink-primary leading-snug">
                 {t(locale, 'رقم موبايل الموظف / واتساب', 'Employee Mobile / WhatsApp')}
+                <span className="text-danger ms-0.5" aria-hidden="true">*</span>
               </label>
               <EgyptianPhoneInput
                 required
@@ -1065,23 +1014,20 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                 emitFormat="e164"
                 locale={locale}
               />
-              <p className="text-[11px] text-ps-muted font-medium mt-1">
+              <p className="text-xs text-ink-muted">
                 {t(
                   locale,
-                  'يُستخدم لتسجيل دخول الموظف وإرسال رابط التفعيل على واتساب.',
-                  'Used for employee login and WhatsApp activation.'
+                  'يُستخدم لتسجيل الدخول وإرسال رابط التفعيل عبر واتساب.',
+                  'Used for login and WhatsApp activation.'
                 )}
               </p>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="block text-xs font-extrabold text-slate-700">
-                  {t(
-                    locale,
-                    'رمز الدخول السريع (PIN - 4 إلى 6 أرقام)',
-                    'Login PIN (4-6 digits)'
-                  )}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[13px] font-medium text-ink-primary">
+                  {t(locale, 'رمز الدخول السريع (PIN)', 'Login PIN (4–6 digits)')}
+                  <span className="text-danger ms-0.5" aria-hidden="true">*</span>
                 </label>
                 <button
                   type="button"
@@ -1089,129 +1035,101 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                     setNewPin(generateStrongLocalPin());
                     setShowNewPin(true);
                   }}
-                  className="text-[11px] ps-link inline-flex items-center gap-1"
+                  className="text-xs ps-link"
                 >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>{t(locale, 'توليد PIN قوي', 'Generate PIN')}</span>
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>{t(locale, 'توليد PIN قوي', 'Generate')}</span>
                 </button>
               </div>
-              <div className="relative">
-                <input
-                  type={showNewPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  dir="ltr"
-                  required
-                  minLength={4}
-                  maxLength={6}
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="7391"
-                  className="ps-input ps-num text-center tracking-widest font-bold px-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPin((v) => !v)}
-                  aria-label={
-                    showNewPin
-                      ? t(locale, 'إخفاء الرمز', 'Hide PIN')
-                      : t(locale, 'إظهار الرمز', 'Show PIN')
-                  }
-                  className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
-                >
-                  {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              {newPin.length >= 4 && !validatePinFormat(newPin).valid && (
-                <p className="text-[11px] font-bold text-red-700 mt-1">
-                  {locale === 'en'
-                    ? validatePinFormat(newPin).reasonEn
-                    : validatePinFormat(newPin).reasonAr}
-                </p>
-              )}
+              <TextField
+                type={showNewPin ? 'text' : 'password'}
+                inputMode="numeric"
+                dir="ltr"
+                required
+                minLength={4}
+                maxLength={6}
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="7391"
+                error={
+                  newPin.length >= 4 && !validatePinFormat(newPin).valid
+                    ? locale === 'en'
+                      ? validatePinFormat(newPin).reasonEn
+                      : validatePinFormat(newPin).reasonAr
+                    : undefined
+                }
+                className="text-center tracking-[0.25em] font-semibold ps-num"
+                trailingAdornment={
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPin((v) => !v)}
+                    aria-label={
+                      showNewPin
+                        ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                        : t(locale, 'إظهار الرمز', 'Show PIN')
+                    }
+                    className="p-1 text-ink-muted hover:text-ink-primary"
+                  >
+                    {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                }
+              />
             </div>
 
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-brand-50/60 border border-brand-100 cursor-pointer text-xs font-semibold text-ps-navy">
-              <input
-                type="checkbox"
-                checked={generateInvite}
-                onChange={(e) => setGenerateInvite(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-brand-600 shrink-0"
-              />
-              <span>
-                {t(
-                  locale,
-                  'إنشاء رابط تفعيل عبر واتساب (اختياري — يسمح للموظف بتأكيد أو تغيير الـ PIN من جهازه)',
-                  'Generate WhatsApp activation link (optional — lets member confirm or change their PIN)'
-                )}
-              </span>
-            </label>
+            <Checkbox
+              checked={generateInvite}
+              onChange={(e) => setGenerateInvite(e.target.checked)}
+              label={t(
+                locale,
+                'إنشاء رابط تفعيل عبر واتساب (اختياري)',
+                'Generate WhatsApp activation link (optional)'
+              )}
+            />
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="ps-btn-primary w-full py-3 font-extrabold"
-            >
-              {submitting
-                ? t(locale, 'جاري الإنشاء...', 'Creating...')
-                : t(locale, 'إنشاء الحساب', 'Create Account')}
-            </button>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setAddRole(null)}>
+                {t(locale, 'إلغاء', 'Cancel')}
+              </Button>
+              <Button type="submit" variant="primary" loading={submitting}>
+                {t(locale, 'إنشاء الحساب', 'Create Account')}
+              </Button>
+            </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Edit Member Modal */}
-      {editingMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={handleSaveEdit}
-            className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-3.5"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-ps-border">
-              <h3 className="font-extrabold text-base text-ps-navy">
-                {t(locale, 'تعديل حساب', 'Edit Account')}: {editingMember.name}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingMember(null)}
-                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(editingMember)}
+        onClose={() => setEditingMember(null)}
+        title={
+          editingMember
+            ? `${t(locale, 'تعديل حساب', 'Edit Account')}: ${editingMember.name}`
+            : ''
+        }
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="md"
+      >
+        {editingMember && (
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <TextField
+              label={t(locale, 'الاسم', 'Name')}
+              required
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
 
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {t(locale, 'الاسم', 'Name')}
-              </label>
-              <input
-                type="text"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <TextField
+                label={t(locale, 'اسم المستخدم', 'Username')}
+                dir="ltr"
+                monospace
                 required
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                className="ps-input font-bold"
+                value={editUsername}
+                onChange={(e) => setEditUsername(e.target.value)}
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  {t(locale, 'اسم المستخدم', 'Username')}
-                </label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  required
-                  value={editUsername}
-                  onChange={(e) => setEditUsername(e.target.value)}
-                  className="ps-input ps-code"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium text-ink-primary leading-snug">
                   {t(locale, 'رقم الموبايل / واتساب', 'Phone / WhatsApp')}
                 </label>
                 <EgyptianPhoneInput
@@ -1223,14 +1141,10 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="block text-xs font-extrabold text-slate-700">
-                  {t(
-                    locale,
-                    'تعيين رمز PIN مؤقت جديد (يُترك فارغاً للإبقاء على الحالي)',
-                    'Reset Temporary PIN (leave blank to keep current)'
-                  )}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[13px] font-medium text-ink-primary">
+                  {t(locale, 'تعيين رمز PIN مؤقت جديد (اختياري)', 'Reset Temporary PIN (optional)')}
                 </label>
                 <button
                   type="button"
@@ -1238,73 +1152,67 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
                     setEditTempPin(generateStrongLocalPin());
                     setShowEditTempPin(true);
                   }}
-                  className="text-[11px] ps-link inline-flex items-center gap-1 shrink-0"
+                  className="text-xs ps-link shrink-0"
                 >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>{t(locale, 'توليد PIN قوي', 'Generate PIN')}</span>
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>{t(locale, 'توليد', 'Generate')}</span>
                 </button>
               </div>
-              <div className="relative">
-                <input
-                  type={showEditTempPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  dir="ltr"
-                  maxLength={6}
-                  value={editTempPin}
-                  onChange={(e) => setEditTempPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="••••"
-                  className="ps-input ps-num text-center tracking-widest font-bold px-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowEditTempPin((v) => !v)}
-                  aria-label={
-                    showEditTempPin
-                      ? t(locale, 'إخفاء الرمز', 'Hide PIN')
-                      : t(locale, 'إظهار الرمز', 'Show PIN')
-                  }
-                  className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
-                >
-                  {showEditTempPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              {editTempPin.length >= 4 && !validatePinFormat(editTempPin).valid && (
-                <p className="text-[11px] font-bold text-red-700 mt-1">
-                  {locale === 'en'
-                    ? validatePinFormat(editTempPin).reasonEn
-                    : validatePinFormat(editTempPin).reasonAr}
-                </p>
-              )}
+              <TextField
+                type={showEditTempPin ? 'text' : 'password'}
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={6}
+                value={editTempPin}
+                onChange={(e) => setEditTempPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••"
+                helperText={t(locale, 'اتركه فارغاً للإبقاء على الرمز الحالي', 'Leave blank to keep current PIN')}
+                error={
+                  editTempPin.length >= 4 && !validatePinFormat(editTempPin).valid
+                    ? locale === 'en'
+                      ? validatePinFormat(editTempPin).reasonEn
+                      : validatePinFormat(editTempPin).reasonAr
+                    : undefined
+                }
+                className="text-center tracking-[0.25em] font-semibold ps-num"
+                trailingAdornment={
+                  <button
+                    type="button"
+                    onClick={() => setShowEditTempPin((v) => !v)}
+                    aria-label={
+                      showEditTempPin
+                        ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                        : t(locale, 'إظهار الرمز', 'Show PIN')
+                    }
+                    className="p-1 text-ink-muted hover:text-ink-primary"
+                  >
+                    {showEditTempPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                }
+              />
             </div>
 
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-ps-recessed border border-ps-border cursor-pointer text-xs font-semibold text-ps-navy">
-              <input
-                type="checkbox"
-                checked={editRegenInvite}
-                onChange={(e) => setEditRegenInvite(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-brand-600 shrink-0"
-              />
-              <span>
-                {t(
-                  locale,
-                  'إصدار رمز دعوة جديد (يلغي أي رمز دعوة سابق أو جلسة قديمة)',
-                  'Issue a new invite code (revokes previous invites/sessions)'
-                )}
-              </span>
-            </label>
+            <Checkbox
+              checked={editRegenInvite}
+              onChange={(e) => setEditRegenInvite(e.target.checked)}
+              label={t(
+                locale,
+                'إصدار رمز دعوة جديد (يلغي الرموز والجلسات السابقة)',
+                'Issue a new invite code (revokes previous invites/sessions)'
+              )}
+            />
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="ps-btn-primary w-full py-3 font-extrabold"
-            >
-              {submitting
-                ? t(locale, 'جاري الحفظ...', 'Saving...')
-                : t(locale, 'حفظ التغييرات', 'Save Changes')}
-            </button>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setEditingMember(null)}>
+                {t(locale, 'إلغاء', 'Cancel')}
+              </Button>
+              <Button type="submit" variant="primary" loading={submitting}>
+                {t(locale, 'حفظ التغييرات', 'Save Changes')}
+              </Button>
+            </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Permission Customization Modal */}
       {permTarget && (
@@ -1319,106 +1227,88 @@ export const TeamManagementSection: React.FC<TeamManagementSectionProps> = ({
       )}
 
       {/* Status Confirmation Modal */}
-      {statusTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
-            <h3 className="font-extrabold text-base text-ps-navy">
-              {statusTarget.nextStatus === 'SUSPENDED'
-                ? t(locale, 'تأكيد إيقاف الحساب', 'Confirm Suspend Account')
-                : statusTarget.nextStatus === 'REMOVED'
-                  ? t(locale, 'تأكيد إزالة الحساب', 'Confirm Remove Account')
-                  : t(locale, 'تأكيد إعادة التفعيل', 'Confirm Reactivate Account')}
-            </h3>
-            <p className="text-xs text-slate-600 font-semibold leading-relaxed">
-              {statusTarget.nextStatus === 'REMOVED'
+      <Modal
+        isOpen={Boolean(statusTarget)}
+        onClose={() => setStatusTarget(null)}
+        title={
+          statusTarget?.nextStatus === 'SUSPENDED'
+            ? t(locale, 'تأكيد إيقاف الحساب', 'Confirm Suspend Account')
+            : statusTarget?.nextStatus === 'REMOVED'
+              ? t(locale, 'تأكيد إزالة الحساب', 'Confirm Remove Account')
+              : t(locale, 'تأكيد إعادة التفعيل', 'Confirm Reactivate Account')
+        }
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="sm"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" onClick={() => setStatusTarget(null)}>
+              {t(locale, 'إلغاء', 'Cancel')}
+            </Button>
+            <Button
+              variant={statusTarget?.nextStatus === 'ACTIVE' ? 'primary' : 'destructive'}
+              loading={submitting}
+              onClick={() => void handleConfirmStatus()}
+            >
+              {t(locale, 'تأكيد', 'Confirm')}
+            </Button>
+          </div>
+        }
+      >
+        {statusTarget && (
+          <p className="text-sm text-ink-secondary leading-relaxed">
+            {statusTarget.nextStatus === 'REMOVED'
+              ? t(
+                  locale,
+                  `سيتم تعطيل حساب "${statusTarget.member.name}" مع الاحتفاظ بجميع فواتيره وسجله التاريخي بالكامل.`,
+                  `"${statusTarget.member.name}" will be permanently deactivated while preserving all historical sales and audit logs.`
+                )
+              : statusTarget.nextStatus === 'SUSPENDED'
                 ? t(
                     locale,
-                    `سيتم تعطيل حساب "${statusTarget.member.name}" نهائياً مع الاحتفاظ بجميع فواتيره وسجل عملياته التاريخي بالكامل.`,
-                    `"${statusTarget.member.name}" will be permanently deactivated while preserving all historical sales and audit logs.`
+                    `سيتم إيقاف "${statusTarget.member.name}" فوراً وإبطال جلسته النشطة. يمكنك إعادة تفعيله لاحقاً.`,
+                    `"${statusTarget.member.name}" will be suspended immediately and their active session revoked.`
                   )
-                : statusTarget.nextStatus === 'SUSPENDED'
-                  ? t(
-                      locale,
-                      `سيتم إيقاف "${statusTarget.member.name}" فوراً وإبطال جلسته النشطة. يمكنك إعادة تفعيله لاحقاً.`,
-                      `"${statusTarget.member.name}" will be suspended immediately and their active session revoked.`
-                    )
-                  : t(
-                      locale,
-                      `سيتم إعادة تفعيل حساب "${statusTarget.member.name}" والسماح له بالدخول مجدداً.`,
-                      `"${statusTarget.member.name}" will be reactivated and allowed to sign in again.`
-                    )}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setStatusTarget(null)}
-                className="ps-btn-secondary text-xs px-4"
-              >
-                {t(locale, 'إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleConfirmStatus()}
-                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold text-white ${
-                  statusTarget.nextStatus === 'ACTIVE'
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : statusTarget.nextStatus === 'SUSPENDED'
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-red-600 hover:bg-red-700'
-                }`}
-              >
-                {t(locale, 'تأكيد', 'Confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                : t(
+                    locale,
+                    `سيتم إعادة تفعيل حساب "${statusTarget.member.name}" والسماح له بالدخول مجدداً.`,
+                    `"${statusTarget.member.name}" will be reactivated and allowed to sign in again.`
+                  )}
+          </p>
+        )}
+      </Modal>
 
       {/* Permanent Delete Confirmation Modal (Owner-only) */}
-      {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl p-5 safe-sheet-bottom sm:pb-5 shadow-ps-modal border border-ps-border space-y-4">
-            <h3 className="font-extrabold text-base text-red-800">
-              {t(locale, 'تأكيد الحذف النهائي للحساب', 'Confirm Permanent Deletion')}
-            </h3>
-            <p className="text-xs text-slate-600 font-semibold leading-relaxed">
-              {t(
-                locale,
-                `سيتم حذف حساب "${deleteTarget.name}" نهائياً من قائمة الفريق وقاعدة البيانات، ولا يمكن التراجع عن هذا الإجراء. ستظل جميع فواتيره وسجل عملياته التاريخي محفوظة بالكامل في التقارير وسجل المراجعة.`,
-                `"${deleteTarget.name}" will be permanently deleted from the team list and database. This action cannot be undone, while all historical sales and audit logs remain preserved.`
-              )}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="ps-btn-secondary text-xs px-4"
-              >
-                {t(locale, 'إلغاء', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleConfirmDelete()}
-                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
-              >
-                {submitting
-                  ? t(locale, 'جاري الحذف...', 'Deleting...')
-                  : t(locale, 'حذف نهائي', 'Delete Permanently')}
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={t(locale, 'تأكيد الحذف النهائي للحساب', 'Confirm Permanent Deletion')}
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="sm"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t(locale, 'إلغاء', 'Cancel')}
+            </Button>
+            <Button
+              variant="destructive"
+              loading={submitting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {t(locale, 'حذف نهائي', 'Delete Permanently')}
+            </Button>
           </div>
-        </div>
-      )}
-    </div>
+        }
+      >
+        {deleteTarget && (
+          <p className="text-sm text-ink-secondary leading-relaxed">
+            {t(
+              locale,
+              `سيتم حذف حساب "${deleteTarget.name}" نهائياً ولا يمكن التراجع عن هذا الإجراء. ستظل فواتيره وسجل عملياته محفوظة بالكامل.`,
+              `"${deleteTarget.name}" will be permanently deleted. This cannot be undone, while historical sales and audit logs remain preserved.`
+            )}
+          </p>
+        )}
+      </Modal>
+    </section>
   );
 };

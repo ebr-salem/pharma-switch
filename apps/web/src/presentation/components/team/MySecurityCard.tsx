@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import {
   getRoleLabelArabic,
   getRoleLabelEnglish,
@@ -9,9 +9,11 @@ import { ApiClient } from '../../../infrastructure/api/ApiClient';
 import { localDb } from '../../../infrastructure/db/DexieDatabase';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/teamTranslations';
+import { CopyPhoneChip } from '../CopyPhoneChip';
+import { Badge, Button, SectionHeader, TextField } from '../ui';
 
 export const MySecurityCard: React.FC = () => {
-  const { activeUser, isOnline, locale, showToast } = useApp();
+  const { activePharmacy, activeUser, isOnline, locale, showToast } = useApp();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [currentPin, setCurrentPin] = useState('');
@@ -22,6 +24,7 @@ export const MySecurityCard: React.FC = () => {
   if (!activeUser) return null;
 
   const isOwner = activeUser.role === 'OWNER';
+  const displayPhone = activeUser.phone || (isOwner ? activePharmacy?.phone : undefined);
   const roleLabel =
     locale === 'en' ? getRoleLabelEnglish(activeUser.role) : getRoleLabelArabic(activeUser.role);
   const pinValidation = newPin.length > 0 ? validatePinFormat(newPin) : null;
@@ -134,159 +137,130 @@ export const MySecurityCard: React.FC = () => {
   };
 
   return (
-    <div className="ps-card overflow-hidden">
-      <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <KeyRound className="w-4 h-4 text-brand-400 shrink-0" />
-          <h3 className="font-extrabold text-sm truncate">
-            {isOwner
-              ? t(locale, 'حسابي وكلمة المرور', 'My Account & Password')
-              : t(locale, 'حسابي ورمز الدخول (PIN)', 'My Account & Login PIN')}
-          </h3>
-        </div>
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-[11px] font-extrabold shrink-0">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{t(locale, 'نشط', 'Active')}</span>
-        </span>
-      </div>
-      <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+    <section className="space-y-3">
+      <SectionHeader
+        as="h3"
+        title={
+          isOwner
+            ? t(locale, 'حسابي وكلمة المرور', 'My Account & Password')
+            : t(locale, 'حسابي ورمز الدخول (PIN)', 'My Account & Login PIN')
+        }
+        badge={<Badge tone="success">{t(locale, 'نشط', 'Active')}</Badge>}
+      />
 
-      <div className="p-4 sm:p-5 space-y-4">
-        <p className="text-xs text-ps-muted font-semibold flex flex-wrap items-center gap-1.5">
-          <span className="text-ps-navy font-extrabold">{activeUser.name}</span>
-          {activeUser.phone && (
-            <span dir="ltr" className="ps-stamp">
-              {activeUser.phone}
-            </span>
-          )}
+      <div className="bg-surface border border-border rounded-[10px] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+          <span className="text-sm font-semibold text-ink-primary">{activeUser.name}</span>
+          <span>•</span>
+          <span className="text-primary font-medium">{roleLabel}</span>
+          {displayPhone && <CopyPhoneChip phone={displayPhone} />}
           <span className="ps-stamp">@{activeUser.username}</span>
-          <span className="text-brand-800 font-bold">{roleLabel}</span>
-        </p>
+        </div>
 
         {isOwner ? (
           <form
             onSubmit={handlePasswordSubmit}
-            className="flex flex-col sm:flex-row sm:items-end gap-3 pt-3 border-t border-ps-border"
+            className="flex flex-col sm:flex-row sm:items-end gap-3 pt-4 border-t border-border"
           >
-            <div className="flex-1">
-              <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                {t(locale, 'كلمة مرور جديدة', 'New Password')}
-              </label>
-              <input
-                type="password"
-                minLength={6}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder={t(locale, '6 أحرف أو أرقام على الأقل', 'At least 6 characters')}
-                className="ps-input text-xs"
-              />
-            </div>
+            <TextField
+              label={t(locale, 'كلمة مرور جديدة', 'New Password')}
+              type="password"
+              minLength={6}
+              containerClassName="flex-1"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder={t(locale, '6 أحرف على الأقل', 'At least 6 characters')}
+            />
 
             {newPassword.length > 0 && (
-              <div className="flex-1">
-                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                  {t(locale, 'تأكيد كلمة المرور الحالية', 'Current Password')}
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="ps-input text-xs"
-                />
-              </div>
+              <TextField
+                label={t(locale, 'كلمة المرور الحالية', 'Current Password')}
+                type="password"
+                required
+                containerClassName="flex-1"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="••••••••"
+              />
             )}
 
-            <button
+            <Button
               type="submit"
-              disabled={saving || !isOnline || newPassword.length === 0}
-              className="ps-btn-primary text-xs px-4 py-2.5 disabled:opacity-50 shrink-0"
+              variant="primary"
+              loading={saving}
+              disabled={!isOnline || newPassword.length === 0}
+              className="shrink-0"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>
-                {saving
-                  ? t(locale, 'جاري الحفظ...', 'Saving...')
-                  : t(locale, 'تغيير كلمة المرور', 'Update Password')}
-              </span>
-            </button>
+              {t(locale, 'تحديث كلمة المرور', 'Update Password')}
+            </Button>
           </form>
         ) : (
           <form
             onSubmit={handlePinSubmit}
-            className="space-y-2.5 pt-3 border-t border-ps-border"
+            className="flex flex-col sm:flex-row sm:items-end gap-3 pt-4 border-t border-border"
           >
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="flex-1">
-                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                  {t(locale, 'رمز PIN جديد (4-6 أرقام)', 'New PIN (4-6 digits)')}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showNewPin ? 'text' : 'password'}
-                    inputMode="numeric"
-                    dir="ltr"
-                    maxLength={6}
-                    value={newPin}
-                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="7391"
-                    className="ps-input ps-num text-xs text-center tracking-widest font-bold px-9"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPin((v) => !v)}
-                    aria-label={
-                      showNewPin
-                        ? t(locale, 'إخفاء الرمز', 'Hide PIN')
-                        : t(locale, 'إظهار الرمز', 'Show PIN')
-                    }
-                    className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-ps-navy"
-                  >
-                    {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
+            <TextField
+              label={t(locale, 'رمز PIN جديد (4-6 أرقام)', 'New PIN (4–6 digits)')}
+              type={showNewPin ? 'text' : 'password'}
+              inputMode="numeric"
+              dir="ltr"
+              maxLength={6}
+              containerClassName="flex-1"
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="7391"
+              error={
+                pinValidation && !pinValidation.valid
+                  ? locale === 'en'
+                    ? pinValidation.reasonEn
+                    : pinValidation.reasonAr
+                  : undefined
+              }
+              className="text-center tracking-[0.25em] font-semibold ps-num"
+              trailingAdornment={
+                <button
+                  type="button"
+                  onClick={() => setShowNewPin((v) => !v)}
+                  aria-label={
+                    showNewPin
+                      ? t(locale, 'إخفاء الرمز', 'Hide PIN')
+                      : t(locale, 'إظهار الرمز', 'Show PIN')
+                  }
+                  className="p-1 text-ink-muted hover:text-ink-primary"
+                >
+                  {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              }
+            />
 
-              {newPin.length > 0 && (
-                <div className="flex-1">
-                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                    {t(locale, 'تأكيد رمز الـ PIN الحالي', 'Current PIN')}
-                  </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    dir="ltr"
-                    maxLength={6}
-                    required
-                    value={currentPin}
-                    onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••"
-                    className="ps-input ps-num text-xs text-center tracking-widest font-bold"
-                  />
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={saving || !isOnline || newPin.length === 0}
-                className="ps-btn-primary text-xs px-4 py-2.5 disabled:opacity-50 shrink-0"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  {saving
-                    ? t(locale, 'جاري الحفظ...', 'Saving...')
-                    : t(locale, 'تغيير الـ PIN', 'Update PIN')}
-                </span>
-              </button>
-            </div>
-            {pinValidation && !pinValidation.valid && (
-              <p className="text-[11px] font-bold text-red-700">
-                {locale === 'en' ? pinValidation.reasonEn : pinValidation.reasonAr}
-              </p>
+            {newPin.length > 0 && (
+              <TextField
+                label={t(locale, 'رمز PIN الحالي', 'Current PIN')}
+                type="password"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={6}
+                required
+                containerClassName="flex-1"
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••"
+                className="text-center tracking-[0.25em] font-semibold ps-num"
+              />
             )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              loading={saving}
+              disabled={!isOnline || newPin.length === 0}
+              className="shrink-0"
+            >
+              {t(locale, 'تحديث الـ PIN', 'Update PIN')}
+            </Button>
           </form>
         )}
       </div>
-    </div>
+    </section>
   );
 };
