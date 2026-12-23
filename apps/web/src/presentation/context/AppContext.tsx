@@ -486,24 +486,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto ps-modal-panel px-4 py-3 rounded-xl shadow-ps-elevated border text-xs sm:text-sm font-bold flex items-center gap-2.5 ${
+            className={`pointer-events-auto ps-modal-panel px-4 py-3 rounded-[10px] shadow-ps-elevated border text-[13px] font-medium flex items-center gap-2.5 bg-surface ${
               t.type === 'error'
-                ? 'bg-red-700 text-white border-red-800'
+                ? 'border-danger-border text-danger'
                 : t.type === 'info'
-                  ? 'bg-ps-dark text-white border-slate-800'
-                  : 'bg-brand-800 text-white border-brand-900'
+                  ? 'border-border-strong text-ink-primary'
+                  : 'border-success-border text-success'
             }`}
           >
             <span
+              aria-hidden="true"
               className={`w-2 h-2 rounded-full shrink-0 ${
                 t.type === 'error'
-                  ? 'bg-red-300'
+                  ? 'bg-danger'
                   : t.type === 'info'
-                    ? 'bg-amber-400'
-                    : 'bg-brand-300'
+                    ? 'bg-primary'
+                    : 'bg-success'
               }`}
             />
-            <span className="leading-snug">{t.text}</span>
+            <span className="leading-snug text-ink-primary">{t.text}</span>
           </div>
         ))}
       </div>

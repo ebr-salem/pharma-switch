@@ -8,19 +8,18 @@ import {
   CloudOff,
   Download,
   FilePlus2,
-  KeyRound,
   Lock,
   LogOut,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
   UserCheck,
-  X,
 } from 'lucide-react';
 import { getRoleLabelArabic, getRoleLabelEnglish, isMemberActive } from '@pharma/shared-domain';
 import { canAccessNavTab, useApp, type NavTab } from '../context/AppContext';
 import { cleanPharmacyDisplayName, cleanRoleSuffix, t } from '../i18n/teamTranslations';
 import { ActionTooltip } from '../components/ActionControls';
+import { Badge, Button, Modal, TextField } from '../components/ui';
 
 const NAV_ITEMS: {
   id: NavTab;
@@ -28,58 +27,46 @@ const NAV_ITEMS: {
   labelEn: string;
   shortAr: string;
   shortEn: string;
-  hintAr: string;
-  hintEn: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
   {
     id: 'pos',
-    labelAr: 'نقطة البيع (POS)',
-    labelEn: 'Point of Sale',
+    labelAr: 'نقطة البيع',
+    labelEn: 'POS',
     shortAr: 'البيع',
     shortEn: 'POS',
-    hintAr: 'كاشير سريع وتجزئة',
-    hintEn: 'Fast cashier & units',
     icon: ShoppingCart,
   },
   {
-    id: 'purchases',
-    labelAr: 'المشتريات والموردون',
-    labelEn: 'Purchases',
-    shortAr: 'المشتريات',
-    shortEn: 'Buy',
-    hintAr: 'موردين وبونص ومديونيات',
-    hintEn: 'Suppliers & bonus',
-    icon: FilePlus2,
-  },
-  {
     id: 'inventory',
-    labelAr: 'المخزون والجرد',
+    labelAr: 'المخزون',
     labelEn: 'Inventory',
     shortAr: 'المخزن',
     shortEn: 'Stock',
-    hintAr: 'أرصدة وصلاحيات وتسوية',
-    hintEn: 'Stock & expiry',
     icon: Boxes,
   },
   {
+    id: 'purchases',
+    labelAr: 'المشتريات',
+    labelEn: 'Purchases',
+    shortAr: 'المشتريات',
+    shortEn: 'Buy',
+    icon: FilePlus2,
+  },
+  {
     id: 'dashboard',
-    labelAr: 'ملخص المالك',
-    labelEn: 'Daily Summary',
+    labelAr: 'الملخص',
+    labelEn: 'Summary',
     shortAr: 'الملخص',
     shortEn: 'Report',
-    hintAr: 'المبيعات والربح والتنبيهات',
-    hintEn: 'Sales & alerts',
     icon: BarChart3,
   },
   {
     id: 'settings',
-    labelAr: 'الإدارة والأمان',
-    labelEn: 'Team & Security',
+    labelAr: 'الإدارة',
+    labelEn: 'Admin',
     shortAr: 'الإدارة',
     shortEn: 'Admin',
-    hintAr: 'الفريق والصلاحيات والسجل',
-    hintEn: 'Roles, logs & backup',
     icon: ShieldCheck,
   },
 ];
@@ -144,35 +131,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
-  // Shift Lock Screen when pharmacy is loaded on a terminal with no active verified member
+  // Shift Lock Screen — calm centered sheet on warm limestone canvas
   if (activePharmacy && !activeUser) {
     const defaultId = selectedSwitchUser || activeMembers[0]?.id || '';
     return (
-      <div className="min-h-screen bg-ps-ground text-ps-navy flex flex-col items-center justify-center p-3.5 sm:p-6">
-        <div className="ps-card w-full max-w-md overflow-hidden shadow-ps-elevated">
-          {/* Deep Navy Masthead Band */}
-          <div className="bg-ps-dark text-white px-5 py-4 flex items-center justify-between gap-3">
+      <div className="min-h-screen bg-bg text-ink-primary flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md space-y-6">
+          <div className="flex justify-center">
             <img
-              src="/brand/logo-wordmark-dark.png"
+              src="/brand/logo-wordmark-light.png"
               alt="PharmaSwitch"
               className="h-8 w-auto object-contain"
             />
           </div>
-          <div className="h-1 bg-brand-600 w-full" />
 
-          <div className="p-5 sm:p-6 space-y-5">
-            <div className="flex items-start gap-3 pb-3.5 border-b border-ps-border">
-              <div className="w-10 h-10 rounded-lg bg-ps-recessed border border-ps-border text-ps-dark flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5 text-brand-700" />
-              </div>
+          <div className="bg-surface border border-border rounded-[10px] shadow-ps-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-border flex items-start gap-3">
+              <Lock className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
-                <h1 className="font-extrabold text-base text-ps-navy truncate text-start">
+                <h1 className="font-semibold text-base text-ink-primary truncate text-start">
                   <bdi>{cleanPharmacyDisplayName(activePharmacy.name, activePharmacy.isDemo, locale)}</bdi>
                 </h1>
-                <p className="text-xs text-ps-muted font-semibold mt-0.5">
+                <p className="text-[13px] text-ink-muted mt-0.5">
                   {t(
                     locale,
-                    'الوردية مقفلة — اختر حسابك وأدخل رمز الـ PIN',
+                    'الوردية مقفلة — اختر حسابك وأدخل رمز PIN',
                     'Shift locked — select your account & enter PIN'
                   )}
                 </p>
@@ -199,9 +182,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 }
                 void handleUserSwitch(e);
               }}
-              className="space-y-4"
+              className="p-5 space-y-5"
             >
-              <div className="space-y-2 max-h-60 overflow-y-auto">
+              <div className="border border-border rounded-lg overflow-hidden divide-y divide-border max-h-60 overflow-y-auto">
                 {activeMembers.map((u) => {
                   const isSelected = (selectedSwitchUser || defaultId) === u.id;
                   return (
@@ -214,20 +197,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           setPinInput(u.pinCode);
                         }
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-start transition-colors ${
-                        isSelected
-                          ? 'border-brand-600 bg-brand-50 text-ps-navy'
-                          : 'border-ps-border bg-white hover:bg-ps-recessed'
+                      className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 text-start transition-colors ${
+                        isSelected ? 'bg-primary-soft' : 'bg-surface hover:bg-subtle/70'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-extrabold flex items-center gap-1.5">
+                        <div className="text-sm font-medium text-ink-primary flex items-center gap-1.5">
                           <span className="truncate">{u.name}</span>
-                          {isSelected && <Check className="w-4 h-4 text-brand-700 shrink-0" />}
+                          {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
                         </div>
-                        <div className="text-xs text-ps-muted font-semibold">
-                          {roleLabel(u.role)}
-                        </div>
+                        <div className="text-xs text-ink-muted">{roleLabel(u.role)}</div>
                       </div>
                       {activePharmacy.isDemo && u.pinCode && (
                         <span className="ps-stamp shrink-0">PIN: {u.pinCode}</span>
@@ -237,102 +216,117 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 })}
               </div>
 
-              <div>
-                <label
-                  htmlFor="lock-pin-input"
-                  className="block text-xs font-extrabold text-ps-navy mb-1.5"
+              <TextField
+                id="lock-pin-input"
+                label={t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
+                type="password"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={6}
+                required
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="••••"
+                className="text-center tracking-[0.35em] font-semibold text-lg ps-num"
+              />
+
+              <div className="space-y-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={unlocking}
+                  disabled={activeMembers.length === 0}
                 >
-                  {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
-                </label>
-                <input
-                  id="lock-pin-input"
-                  type="password"
-                  inputMode="numeric"
-                  dir="ltr"
-                  maxLength={6}
-                  required
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="••••"
-                  className="ps-input text-center tracking-[0.35em] font-extrabold text-lg ps-num"
-                />
+                  {unlocking
+                    ? t(locale, 'جاري الفتح...', 'Unlocking...')
+                    : t(locale, 'فتح الوردية', 'Unlock Shift')}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  fullWidth
+                  icon={<LogOut className="w-4 h-4" />}
+                  onClick={() => void logoutPharmacy()}
+                  className="text-danger hover:bg-danger-soft hover:text-danger"
+                >
+                  {t(locale, 'تسجيل خروج من الصيدلية', 'Sign out of pharmacy')}
+                </Button>
               </div>
-
-              <button
-                type="submit"
-                disabled={unlocking || activeMembers.length === 0}
-                className="ps-btn-primary w-full py-3"
-              >
-                {unlocking
-                  ? t(locale, 'جاري الفتح...', 'Unlocking...')
-                  : t(locale, 'فتح الوردية', 'Unlock Shift')}
-              </button>
             </form>
-
-            <button
-              type="button"
-              onClick={() => void logoutPharmacy()}
-              className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <LogOut className="w-4 h-4 shrink-0" />
-              <span>{t(locale, 'تسجيل خروج من الصيدلية', 'Sign out of pharmacy')}</span>
-            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  const syncToneClass = !isOnline
+    ? 'text-warning'
+    : pendingSyncCount > 0 || isSyncing
+      ? 'text-info'
+      : 'text-success';
+
+  const syncDotClass = !isOnline
+    ? 'bg-warning'
+    : pendingSyncCount > 0 || isSyncing
+      ? 'bg-info'
+      : 'bg-success';
+
   return (
-    <div className="min-h-screen flex flex-col bg-ps-ground text-ps-navy">
-      {/* Committed Deep Navy Operational Masthead + Coated-Board Dosage-Band Tab Rail */}
-      <div data-ps-sticky-header="true" className="sticky top-0 z-30 shadow-ps-card">
-        <header className="bg-ps-dark text-white px-2.5 sm:px-5 py-2 border-b border-slate-800">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-            {/* Start: Brand Wordmark / Mark + Active Pharmacy & Staff Switcher */}
-            <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
-              <ActionTooltip
-                label={t(locale, 'العودة إلى نقطة البيع', 'Back to POS')}
-                placement="bottom"
+    <div className="min-h-screen flex flex-col bg-bg text-ink-primary">
+      {/* Unified Light Single-Tier Top Navigation Bar (60px md+, 52px mobile) */}
+      <header
+        data-ps-sticky-header="true"
+        className="sticky top-0 z-30 bg-surface border-b border-border"
+      >
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-[52px] md:h-[60px] flex items-center justify-between gap-2 md:gap-4">
+          {/* Start: Logo + Pharmacy Name */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ActionTooltip
+              label={t(locale, 'العودة إلى نقطة البيع', 'Back to POS')}
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab('pos')}
+                aria-label={t(locale, 'العودة إلى نقطة البيع', 'Back to POS')}
+                className="flex items-center shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/25"
               >
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('pos')}
-                  aria-label={t(locale, 'العودة إلى نقطة البيع', 'Back to POS')}
-                  className="flex items-center shrink-0 focus:outline-none rounded-md"
-                >
-                  <img
-                    src="/brand/logo-wordmark-dark.png"
-                    alt="PharmaSwitch"
-                    className="hidden sm:block h-8 w-auto object-contain"
-                  />
-                  <span className="sm:hidden w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center p-1">
-                    <img
-                      src="/brand/logo-mark.png"
-                      alt="PharmaSwitch"
-                      className="w-full h-full object-contain"
-                    />
-                  </span>
-                </button>
-              </ActionTooltip>
+                <img
+                  src="/brand/logo-wordmark-light.png"
+                  alt="PharmaSwitch"
+                  className="hidden sm:block h-7 w-auto object-contain"
+                />
+                <img
+                  src="/brand/logo-mark.png"
+                  alt="PharmaSwitch"
+                  className="sm:hidden h-7 w-7 object-contain"
+                />
+              </button>
+            </ActionTooltip>
 
-              <span className="hidden sm:block h-6 w-px bg-slate-700 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:block h-5 w-px bg-border shrink-0" aria-hidden="true" />
 
-              <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex items-center gap-2">
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <h1
                     dir="auto"
-                    className="font-extrabold text-xs sm:text-sm text-white truncate"
+                    className="font-semibold text-[13px] sm:text-sm text-ink-primary truncate leading-tight"
                   >
                     {cleanPharmacyDisplayName(activePharmacy?.name, activePharmacy?.isDemo, locale)}
                   </h1>
                   {activePharmacy?.isDemo && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-amber-400 text-ps-dark shrink-0 leading-none">
+                    <Badge tone="warning" className="hidden sm:inline-flex shrink-0">
                       {t(locale, 'تجريبي', 'Demo')}
-                    </span>
+                    </Badge>
                   )}
                 </div>
 
+                {/* Mobile active user trigger */}
                 {activeUser && sessionMode === 'TERMINAL' ? (
                   <button
                     type="button"
@@ -341,95 +335,99 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       setPinInput('');
                       setShowUserSwitcher(true);
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] text-brand-300 hover:text-brand-200 hover:underline underline-offset-4 font-bold max-w-full leading-tight mt-0.5"
+                    className="md:hidden inline-flex items-center gap-1 text-xs text-ink-muted hover:text-primary max-w-full leading-tight"
                   >
-                    <UserCheck className="w-3 h-3 shrink-0 text-brand-400" />
                     <span dir="auto" className="truncate">
                       {activeUser.name}
                     </span>
-                    {cleanRoleSuffix(activeUser.name, roleLabel(activeUser.role)) && (
-                      <span className="hidden md:inline text-slate-400 shrink-0">
-                        ({roleLabel(activeUser.role)})
-                      </span>
-                    )}
-                    <ChevronDown className="w-3 h-3 shrink-0 text-slate-400" />
+                    <ChevronDown className="w-3 h-3 shrink-0" />
                   </button>
                 ) : activeUser ? (
-                  <div className="inline-flex items-center gap-1 text-[11px] text-brand-300 font-bold max-w-full leading-tight mt-0.5">
-                    <UserCheck className="w-3 h-3 shrink-0 text-brand-400" />
-                    <span dir="auto" className="truncate">
-                      {activeUser.name}
-                    </span>
-                    {cleanRoleSuffix(activeUser.name, roleLabel(activeUser.role)) && (
-                      <span className="hidden md:inline text-slate-400 shrink-0">
-                        ({roleLabel(activeUser.role)})
-                      </span>
-                    )}
+                  <div className="md:hidden text-xs text-ink-muted truncate leading-tight">
+                    <span dir="auto">{activeUser.name}</span>
                   </div>
                 ) : null}
               </div>
             </div>
+          </div>
 
-            {/* End: Shift Lock, Install, Offline Test & Live Sync Status */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {sessionMode === 'TERMINAL' && activeUser && (
-                <ActionTooltip label={t(locale, 'قفل الوردية', 'Lock shift')} placement="bottom">
-                  <button
-                    type="button"
-                    onClick={() => void lockCurrentShift()}
-                    aria-label={t(locale, 'قفل الوردية', 'Lock shift')}
-                    data-testid="masthead-lock-btn"
-                    className="min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-extrabold flex items-center transition-colors"
-                  >
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                </ActionTooltip>
-              )}
-
-              {canInstallPwa && (
+          {/* Center: Inline Navigation Tabs (md+) */}
+          <nav
+            aria-label={t(locale, 'القائمة الرئيسية', 'Main menu')}
+            className="hidden md:flex items-stretch self-stretch gap-1 overflow-x-auto no-scrollbar"
+          >
+            {visibleNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => void installPwa()}
-                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-brand-600/20 hover:bg-brand-600/30 text-brand-200 border border-brand-500/40 text-xs font-extrabold transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{t(locale, 'تثبيت', 'Install')}</span>
-                </button>
-              )}
-
-              <ActionTooltip
-                label={t(locale, 'اضغط للمزامنة الفورية مع السحابة', 'Sync now with cloud')}
-                placement="bottom"
-              >
-                <button
-                  type="button"
-                  onClick={() => void triggerSyncNow()}
-                  className={`min-h-[36px] px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-extrabold border flex items-center gap-1.5 transition-colors ps-num ${
-                    !isOnline
-                      ? 'bg-amber-950/80 text-amber-200 border-amber-600/70'
-                      : pendingSyncCount > 0 || isSyncing
-                        ? 'bg-sky-950/80 text-sky-200 border-sky-500/60'
-                        : 'bg-emerald-950/70 text-emerald-200 border-emerald-500/50 hover:bg-emerald-900/70'
+                  onClick={() => setActiveTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative px-3 lg:px-3.5 flex items-center gap-1.5 text-sm whitespace-nowrap transition-colors duration-150 ${
+                    active
+                      ? 'font-semibold text-primary'
+                      : 'font-medium text-ink-secondary hover:text-ink-primary'
                   }`}
                 >
-                {isSyncing ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-300 shrink-0" />
-                ) : isOnline ? (
-                  <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                ) : (
-                  <CloudOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                )}
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-primary' : 'text-ink-muted'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{locale === 'en' ? item.labelEn : item.labelAr}</span>
+                  {active && (
+                    <span
+                      className="absolute inset-x-1.5 bottom-0 h-[2px] bg-primary rounded-t-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
+          {/* End: Quiet Sync Indicator, Staff Switcher (md+), Lock, Install */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canInstallPwa && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void installPwa()}
+                icon={<Download className="w-3.5 h-3.5" />}
+                className="hidden xl:inline-flex"
+              >
+                {t(locale, 'تثبيت', 'Install')}
+              </Button>
+            )}
+
+            {/* Quiet Sync Status */}
+            <ActionTooltip
+              label={t(locale, 'اضغط للمزامنة الفورية مع السحابة', 'Sync now with cloud')}
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => void triggerSyncNow()}
+                className={`min-h-[36px] px-2 sm:px-2.5 rounded-lg border border-transparent hover:border-border hover:bg-subtle text-xs font-medium inline-flex items-center gap-1.5 transition-colors ps-num ${syncToneClass}`}
+              >
+                {isSyncing ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                ) : isOnline ? (
+                  <Cloud className="w-3.5 h-3.5 shrink-0 hidden sm:block" aria-hidden="true" />
+                ) : (
+                  <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 sm:hidden ${syncDotClass}`}
+                  aria-hidden="true"
+                />
                 <span className="whitespace-nowrap">
                   {!isOnline ? (
                     pendingSyncCount > 0 ? (
                       <>
                         <span>{t(locale, 'أوفلاين', 'Offline')}</span>
-                        <span className="sm:hidden"> ({pendingSyncCount})</span>
-                        <span className="hidden sm:inline">
-                          {' '}
-                          ({pendingSyncCount} {t(locale, 'معلق', 'pending')})
-                        </span>
+                        <span> ({pendingSyncCount})</span>
                       </>
                     ) : (
                       <span>{t(locale, 'أوفلاين', 'Offline')}</span>
@@ -443,63 +441,53 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   )}
                 </span>
               </button>
+            </ActionTooltip>
+
+            {/* Desktop Staff Switcher */}
+            {activeUser && sessionMode === 'TERMINAL' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSwitchUser(activeUser.id);
+                  setPinInput('');
+                  setShowUserSwitcher(true);
+                }}
+                className="hidden md:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-border bg-surface hover:bg-subtle text-xs font-medium text-ink-primary transition-colors max-w-[160px]"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                <span dir="auto" className="truncate">
+                  {activeUser.name}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+              </button>
+            ) : activeUser ? (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2 text-xs font-medium text-ink-secondary max-w-[150px]">
+                <UserCheck className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                <span dir="auto" className="truncate">
+                  {activeUser.name}
+                </span>
+                {cleanRoleSuffix(activeUser.name, roleLabel(activeUser.role)) && (
+                  <span className="sr-only">({roleLabel(activeUser.role)})</span>
+                )}
+              </span>
+            ) : null}
+
+            {sessionMode === 'TERMINAL' && activeUser && (
+              <ActionTooltip label={t(locale, 'قفل الوردية', 'Lock shift')} placement="bottom">
+                <button
+                  type="button"
+                  onClick={() => void lockCurrentShift()}
+                  aria-label={t(locale, 'قفل الوردية', 'Lock shift')}
+                  data-testid="masthead-lock-btn"
+                  className="w-9 h-9 rounded-lg border border-border bg-surface hover:bg-subtle text-ink-secondary hover:text-ink-primary inline-flex items-center justify-center transition-colors"
+                >
+                  <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </button>
               </ActionTooltip>
-            </div>
+            )}
           </div>
-        </header>
-
-        {/* Desktop & Tablet Dosage-Band Tab Rail */}
-        <nav
-          aria-label={t(locale, 'القائمة الرئيسية', 'Main menu')}
-          className="hidden md:block bg-white border-b border-ps-border"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-5 flex items-center justify-between gap-4">
-            <div className="flex items-stretch gap-1 overflow-x-auto no-scrollbar">
-              {visibleNavItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative min-h-[48px] px-3.5 lg:px-4 flex items-center gap-2 text-xs lg:text-sm whitespace-nowrap transition-colors ${
-                      active
-                        ? 'font-black text-brand-900 bg-brand-50'
-                        : 'font-bold text-ps-muted hover:text-ps-navy hover:bg-ps-recessed'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-brand-600' : 'text-slate-400'
-                      }`}
-                    />
-                    <span>{locale === 'en' ? item.labelEn : item.labelAr}</span>
-                    {active && (
-                      <span
-                        className="absolute inset-x-0 bottom-0 h-[3px] bg-brand-600"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="hidden xl:flex items-center gap-3 text-[11px] text-ps-muted font-semibold shrink-0">
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="ps-stamp">F2</kbd>
-                <span>{t(locale, 'بحث', 'Search')}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="ps-stamp">F9</kbd>
-                <span>{t(locale, 'تحصيل نقدي', 'Cash')}</span>
-              </span>
-            </div>
-          </div>
-        </nav>
-      </div>
+        </div>
+      </header>
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 w-full pb-20 md:pb-8">{children}</main>
@@ -507,7 +495,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Mobile Thumb-Zone Bottom Navigation (<md) */}
       <nav
         aria-label={t(locale, 'التنقل السريع', 'Quick navigation')}
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-ps-border safe-bottom shadow-[0_-2px_10px_rgba(11,17,32,0.06)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-border safe-bottom"
       >
         <div
           className="grid gap-0.5 px-1"
@@ -524,20 +512,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center min-h-[54px] py-1.5 transition-colors ${
+                className={`relative flex flex-col items-center justify-center min-h-[58px] py-1.5 transition-colors ${
                   active
-                    ? 'text-brand-800 font-black bg-brand-50/80'
-                    : 'text-ps-muted hover:text-ps-navy font-bold'
+                    ? 'text-primary font-semibold'
+                    : 'text-ink-muted hover:text-ink-primary font-medium'
                 }`}
               >
                 {active && (
                   <span
-                    className="absolute inset-x-2 top-0 h-[3px] bg-brand-600 rounded-b-sm"
+                    className="absolute inset-x-3 top-0 h-[2px] bg-primary rounded-b-sm"
                     aria-hidden="true"
                   />
                 )}
-                <Icon className={`w-4 h-4 sm:w-5 sm:h-5 ${active ? 'text-brand-600' : ''}`} />
-                <span className="text-[10px] sm:text-[11px] mt-1 leading-tight truncate max-w-full px-0.5">
+                <Icon className="w-5 h-5" aria-hidden="true" />
+                <span className="text-xs mt-0.5 leading-tight truncate max-w-full px-0.5">
                   {locale === 'en' ? item.shortEn : item.shortAr}
                 </span>
               </button>
@@ -547,99 +535,68 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </nav>
 
       {/* Quick Staff / Shift PIN Switcher Modal (TERMINAL mode only) */}
-      {showUserSwitcher && sessionMode === 'TERMINAL' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="shift-switch-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border">
-            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-brand-400 shrink-0" />
-                <h3 id="shift-switch-title" className="font-extrabold text-sm">
-                  {t(locale, 'تبديل المستخدم / الوردية', 'Switch User / Shift')}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowUserSwitcher(false)}
-                aria-label={t(locale, 'إغلاق', 'Close')}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="h-1 bg-brand-600 w-full" />
-
-            <form onSubmit={handleUserSwitch} className="p-5 safe-sheet-bottom sm:pb-5 space-y-4">
-              <div className="space-y-2 max-h-56 overflow-y-auto">
-                {activeMembers.map((u) => {
-                  const isSelected = selectedSwitchUser === u.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedSwitchUser(u.id);
-                        if (activePharmacy?.isDemo && u.pinCode) {
-                          setPinInput(u.pinCode);
-                        }
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-start transition-colors ${
-                        isSelected
-                          ? 'border-brand-600 bg-brand-50 text-ps-navy'
-                          : 'border-ps-border bg-white hover:bg-ps-recessed'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-extrabold flex items-center gap-1.5">
-                          <span className="truncate">{u.name}</span>
-                          {isSelected && <Check className="w-4 h-4 text-brand-700 shrink-0" />}
-                        </div>
-                        <div className="text-xs text-ps-muted font-semibold">
-                          {roleLabel(u.role)}
-                        </div>
-                      </div>
-                      {activePharmacy?.isDemo && u.pinCode && (
-                        <span className="ps-stamp shrink-0">PIN: {u.pinCode}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="shift-pin-input"
-                  className="block text-xs font-extrabold text-ps-navy mb-1.5"
+      <Modal
+        isOpen={Boolean(showUserSwitcher && sessionMode === 'TERMINAL')}
+        onClose={() => setShowUserSwitcher(false)}
+        title={t(locale, 'تبديل المستخدم / الوردية', 'Switch User / Shift')}
+        subtitle={t(locale, 'اختر الحساب وأدخل رمز PIN للمتابعة', 'Select an account and enter PIN')}
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="sm"
+      >
+        <form onSubmit={handleUserSwitch} className="space-y-4">
+          <div className="border border-border rounded-lg overflow-hidden divide-y divide-border max-h-56 overflow-y-auto">
+            {activeMembers.map((u) => {
+              const isSelected = selectedSwitchUser === u.id;
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSwitchUser(u.id);
+                    if (activePharmacy?.isDemo && u.pinCode) {
+                      setPinInput(u.pinCode);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-start transition-colors ${
+                    isSelected ? 'bg-primary-soft' : 'bg-surface hover:bg-subtle/70'
+                  }`}
                 >
-                  {t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
-                </label>
-                <input
-                  id="shift-pin-input"
-                  type="password"
-                  inputMode="numeric"
-                  dir="ltr"
-                  maxLength={6}
-                  required
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="••••"
-                  className="ps-input text-center tracking-[0.35em] font-extrabold text-lg ps-num"
-                />
-              </div>
-
-              <button type="submit" disabled={unlocking} className="ps-btn-primary w-full py-3">
-                {unlocking
-                  ? t(locale, 'جاري التحقق...', 'Verifying...')
-                  : t(locale, 'تأكيد التبديل', 'Confirm Switch')}
-              </button>
-            </form>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-ink-primary flex items-center gap-1.5">
+                      <span className="truncate">{u.name}</span>
+                      {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
+                    </div>
+                    <div className="text-xs text-ink-muted">{roleLabel(u.role)}</div>
+                  </div>
+                  {activePharmacy?.isDemo && u.pinCode && (
+                    <span className="ps-stamp shrink-0">PIN: {u.pinCode}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </div>
-      )}
+
+          <TextField
+            id="shift-pin-input"
+            label={t(locale, 'رمز الدخول السريع (PIN)', 'Quick Shift PIN')}
+            type="password"
+            inputMode="numeric"
+            dir="ltr"
+            maxLength={6}
+            required
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            placeholder="••••"
+            className="text-center tracking-[0.35em] font-semibold text-lg ps-num"
+          />
+
+          <Button type="submit" variant="primary" size="md" fullWidth loading={unlocking}>
+            {unlocking
+              ? t(locale, 'جاري التحقق...', 'Verifying...')
+              : t(locale, 'تأكيد التبديل', 'Confirm Switch')}
+          </Button>
+        </form>
+      </Modal>
     </div>
   );
 };
