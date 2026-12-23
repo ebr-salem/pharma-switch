@@ -1,20 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  AlertOctagon,
   AlertTriangle,
   ArrowUpLeft,
   ArrowUpRight,
   Ban,
-  Banknote,
   CheckCircle2,
   Eye,
   Lock,
-  PackageSearch,
+  Plus,
   Receipt,
-  TrendingUp,
-  Truck,
-  X,
 } from 'lucide-react';
 import {
   computeDailyOwnerSummary,
@@ -29,6 +24,14 @@ import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { useApp } from '../context/AppContext';
 import { BidiText } from '../components/BidiText';
 import { SaleInvoiceDetailsModal } from '../components/InvoiceDetailsModal';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Modal,
+  SectionHeader,
+  SelectField,
+} from '../components/ui';
 import { formatMoney, t } from '../i18n/teamTranslations';
 
 export const DashboardPage: React.FC = () => {
@@ -122,221 +125,209 @@ export const DashboardPage: React.FC = () => {
   const NavArrow = locale === 'en' ? ArrowUpRight : ArrowUpLeft;
 
   return (
-    <div className="p-3 sm:p-5 max-w-6xl mx-auto space-y-5">
-      {/* Page Header — date stamp aligned cleanly on title baseline */}
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-extrabold text-lg sm:text-xl text-ps-navy">
-            {t(locale, 'ملخص الصيدلية اليومي', 'Daily Pharmacy Summary')}
-          </h2>
-          <span className="ps-stamp font-bold">{todayIso}</span>
-        </div>
-        <p className="text-xs text-ps-muted font-semibold leading-relaxed">
-          {t(
-            locale,
-            'إجابات فورية عن الأسئلة الأربعة اليومية لمالك الصيدلية بناءً على التكلفة الفعلية بعد البونص والخصم',
-            'Answers to the 4 daily owner questions based on true net cost after bonus boxes & discounts'
-          )}
-        </p>
-      </div>
+    <div className="px-3 py-4 sm:px-5 sm:py-6 max-w-6xl mx-auto space-y-6">
+      <SectionHeader
+        as="h2"
+        size="page"
+        title={t(locale, 'ملخص الصيدلية اليومي', 'Daily Pharmacy Summary')}
+        subtitle={t(
+          locale,
+          'نظرة عملية سريعة على المبيعات والربح والنواقص والصلاحيات',
+          'Operational overview of sales, profit, shortages, and expiry alerts'
+        )}
+        badge={<span className="ps-stamp">{todayIso}</span>}
+      />
 
-      {/* The 4 Daily Questions — Clean Coated-Board Cards (zero one-sided top stripes) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* Q1: Today's Sales */}
-        <div className="ps-card p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-ps-muted">
-              {t(locale, 'كم بعت اليوم؟', "Today's Sales")}
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-brand-50 border border-brand-200 text-brand-700 flex items-center justify-center shrink-0">
-              <Banknote className="w-4 h-4" />
-            </div>
-          </div>
-
-          <div className="ps-num">
-            <div className="text-2xl font-black text-ps-navy leading-tight">
-              {formatMoney(summary.todaySalesTotal, locale)}{' '}
-              <span className="text-xs font-extrabold text-ps-muted">{currencyLabel}</span>
-            </div>
-            <div className="text-[11px] text-slate-600 font-semibold mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
-              <span>
-                {summary.todayInvoicesCount} {t(locale, 'فاتورة', 'inv')}
-              </span>
-              {canSeePayments && (
-                <>
-                  <span>•</span>
-                  <span dir="ltr" className="inline-block">
-                    {t(locale, 'نقدي', 'Cash')}: {formatMoney(summary.todayPaymentBreakdown.CASH, locale)}
-                  </span>
-                  <span>•</span>
-                  <span dir="ltr" className="inline-block">
-                    InstaPay: {formatMoney(summary.todayPaymentBreakdown.INSTAPAY, locale)}
-                  </span>
-                  <span>•</span>
-                  <span dir="ltr" className="inline-block">
-                    {t(locale, 'أخرى', 'Other')}:{' '}
-                    {formatMoney(
-                      summary.todayPaymentBreakdown.WALLET + summary.todayPaymentBreakdown.CARD,
-                      locale
+      {/* Unified 4-Column Operational Summary Strip (No icon tiles, no repeated boxes) */}
+      <div className="bg-surface border border-border rounded-[10px] overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:rtl:divide-x-reverse divide-border">
+          {/* Today's Sales */}
+          <div className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-ink-muted">
+                {t(locale, 'مبيعات اليوم', "Today's Sales")}
+              </div>
+              <div className="text-2xl font-bold text-ink-primary ps-num leading-tight">
+                {formatMoney(summary.todaySalesTotal, locale)}{' '}
+                <span className="text-xs font-medium text-ink-muted">{currencyLabel}</span>
+              </div>
+              <div className="text-xs text-ink-secondary ps-num leading-relaxed">
+                <span>
+                  {summary.todayInvoicesCount} {t(locale, 'فاتورة', 'inv')}
+                </span>
+                {canSeePayments && (
+                  <>
+                    {' • '}
+                    <span>
+                      {t(locale, 'نقدي:', 'Cash:')}{' '}
+                      {formatMoney(summary.todayPaymentBreakdown.CASH, locale)}
+                    </span>
+                    {summary.todayPaymentBreakdown.INSTAPAY > 0 && (
+                      <>
+                        {' • '}
+                        <bdi dir="ltr">
+                          InstaPay: {formatMoney(summary.todayPaymentBreakdown.INSTAPAY, locale)}
+                        </bdi>
+                      </>
                     )}
-                  </span>
-                </>
-              )}
+                    {summary.todayPaymentBreakdown.WALLET + summary.todayPaymentBreakdown.CARD > 0 && (
+                      <>
+                        {' • '}
+                        <span>
+                          {t(locale, 'أخرى:', 'Other:')}{' '}
+                          {formatMoney(
+                            summary.todayPaymentBreakdown.WALLET +
+                              summary.todayPaymentBreakdown.CARD,
+                            locale
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
+
             <button
               type="button"
               onClick={() => {
                 setTodayEmployeeFilter('ALL');
                 setTodayInvoicesOpen(true);
               }}
-              className="mt-2 text-xs ps-link"
+              className="text-xs ps-link self-start"
             >
               <span>{t(locale, 'عرض فواتير اليوم', "View today's invoices")}</span>
-              <NavArrow className="w-3.5 h-3.5 shrink-0" />
+              <NavArrow className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
-        </div>
 
-        {/* Q2: Real Net Profit */}
-        <div className="ps-card p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-ps-muted">
-              {t(locale, 'كم ربحت صافي فعلاً؟', 'True Net Profit')}
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-              <TrendingUp className="w-4 h-4" />
+          {/* True Net Profit */}
+          <div className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-ink-muted">
+                {t(locale, 'صافي الربح الفعلي', 'True Net Profit')}
+              </div>
+              {canSeeProfit ? (
+                <>
+                  <div className="text-2xl font-bold text-success ps-num leading-tight">
+                    {formatMoney(summary.todayNetProfit, locale)}{' '}
+                    <span className="text-xs font-medium text-success/80">{currencyLabel}</span>
+                  </div>
+                  <div className="text-xs text-ink-secondary ps-num">
+                    {t(locale, 'هامش الربح بعد البونص:', 'Margin after bonus:')}{' '}
+                    <bdi dir="ltr" className="font-medium text-ink-primary">
+                      {formatMoney(summary.todayProfitMarginPct, locale)}%
+                    </bdi>
+                  </div>
+                </>
+              ) : (
+                <div className="pt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t(locale, 'متاح للمالك فقط', 'Owner permission required')}</span>
+                </div>
+              )}
             </div>
           </div>
 
-          {canSeeProfit ? (
-            <div className="ps-num">
-              <div className="text-2xl font-black text-emerald-800 leading-tight">
-                {formatMoney(summary.todayNetProfit, locale)}{' '}
-                <span className="text-xs font-extrabold text-emerald-700">{currencyLabel}</span>
+          {/* Shortages & Critical Expiry */}
+          <div className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-ink-muted">
+                {t(locale, 'نواقص وصلاحيات', 'Shortages & Expiry')}
               </div>
-              <div className="text-[11px] text-slate-600 font-semibold mt-1.5">
-                {t(locale, 'هامش الربح الحقيقي بعد البونص:', 'Real margin after bonus:')}{' '}
-                <strong dir="ltr" className="inline-block text-ps-navy font-extrabold ps-num">
-                  {formatMoney(summary.todayProfitMarginPct, locale)}%
-                </strong>
-              </div>
-            </div>
-          ) : (
-            <div className="py-2 px-3 rounded-lg bg-ps-recessed border border-ps-border flex items-center gap-2 text-xs font-bold text-ps-muted">
-              <Lock className="w-4 h-4 shrink-0 text-slate-400" />
-              <span>{t(locale, 'محجوب (يظهر لمالك الصيدلية فقط)', 'Owner permission required')}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Q3: Shortages & Critical Expiry */}
-        <div className="ps-card p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-ps-muted">
-              {t(locale, 'نواقص وصلاحيات حرجة', 'Shortages & Expiry')}
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-baseline gap-4 ps-num">
-              <div>
-                <span className="text-2xl font-black text-amber-800">
-                  {summary.lowStockItems.length}
-                </span>
-                <span className="text-xs font-extrabold text-ps-muted ms-1">
-                  {t(locale, 'نواقص', 'low')}
-                </span>
-              </div>
-              <div>
-                <span className="text-2xl font-black text-red-700">
-                  {summary.expiringSoonBatches.length + summary.expiredBatches.length}
-                </span>
-                <span className="text-xs font-extrabold text-ps-muted ms-1">
-                  {t(locale, 'صلاحية', 'expiry')}
-                </span>
+              <div className="flex items-baseline gap-5 ps-num">
+                <div>
+                  <span className="text-2xl font-bold text-warning">
+                    {summary.lowStockItems.length}
+                  </span>
+                  <span className="text-xs text-ink-muted ms-1">
+                    {t(locale, 'نواقص', 'low')}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-2xl font-bold text-danger">
+                    {summary.expiringSoonBatches.length + summary.expiredBatches.length}
+                  </span>
+                  <span className="text-xs text-ink-muted ms-1">
+                    {t(locale, 'صلاحية', 'expiry')}
+                  </span>
+                </div>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => jumpToSection('inventory', 'inventory-alerts-section')}
-              className="text-xs ps-link"
+              className="text-xs ps-link self-start"
             >
-              <span>{t(locale, 'مراجعة الأصناف في المخزن', 'Review in Inventory')}</span>
-              <NavArrow className="w-3.5 h-3.5 shrink-0" />
+              <span>{t(locale, 'مراجعة في المخزون', 'Review in Inventory')}</span>
+              <NavArrow className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
-        </div>
 
-        {/* Q4: Supplier Payables & Inventory Value */}
-        <div className="ps-card p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-ps-muted">
-              {t(locale, 'مستحقات الموردين والمخزن', 'Payables & Stock Value')}
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-ps-recessed border border-ps-border text-ps-navy flex items-center justify-center shrink-0">
-              <Truck className="w-4 h-4" />
-            </div>
-          </div>
-
-          <div className="ps-num">
-            <div className="text-2xl font-black text-ps-navy leading-tight">
-              {formatMoney(summary.totalSupplierPayables, locale)}{' '}
-              <span className="text-xs font-extrabold text-ps-muted">
-                {t(locale, 'ج.م للموردين', 'EGP due')}
-              </span>
-            </div>
-            {canSeeProfit ? (
-              <div className="text-[11px] text-slate-600 font-semibold mt-1.5 leading-relaxed">
-                {t(locale, 'تكلفة المخزون:', 'Stock cost:')}{' '}
-                {formatMoney(summary.totalInventoryCostValue, locale)} {currencyShort} (
-                {t(locale, 'بيع:', 'retail:')}{' '}
-                {formatMoney(summary.totalInventoryRetailValue, locale)} {currencyShort})
+          {/* Supplier Payables & Stock Valuation */}
+          <div className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-ink-muted">
+                {t(locale, 'مستحقات الموردين', 'Supplier Payables')}
               </div>
-            ) : (
-              <div className="text-[11px] text-ps-muted font-semibold mt-1.5">
-                {t(locale, 'إجمالي المديونيات المستحقة للمخازن', 'Total due to suppliers')}
+              <div className="text-2xl font-bold text-ink-primary ps-num leading-tight">
+                {formatMoney(summary.totalSupplierPayables, locale)}{' '}
+                <span className="text-xs font-medium text-ink-muted">{currencyLabel}</span>
               </div>
-            )}
+              {canSeeProfit ? (
+                <div className="text-xs text-ink-secondary ps-num leading-relaxed">
+                  {t(locale, 'تكلفة المخزون:', 'Stock cost:')}{' '}
+                  {formatMoney(summary.totalInventoryCostValue, locale)} {currencyShort}
+                  {' • '}
+                  {t(locale, 'بيع:', 'retail:')}{' '}
+                  {formatMoney(summary.totalInventoryRetailValue, locale)} {currencyShort}
+                </div>
+              ) : (
+                <div className="text-xs text-ink-muted">
+                  {t(locale, 'إجمالي الآجل للمخازن', 'Total due to suppliers')}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Today's Team Sales & Payment Accountability — Flat Hairline Rows */}
+      {/* Today's Team Sales & Payment Breakdown */}
       {canSeeEmployeePerf && teamToday && (
-        <div className="ps-card overflow-hidden">
-          <div className="px-4 sm:px-5 py-3 bg-ps-dark text-white flex items-center justify-between gap-2 flex-wrap">
-            <h3 className="font-extrabold text-sm">
-              {t(locale, 'مبيعات الموظفين اليوم وتوزيع طرق الدفع', "Today's Team Sales & Payment Breakdown")}
-            </h3>
-            <button
-              type="button"
-              onClick={() => jumpToSection('settings', 'settings-accountability')}
-              className="px-3 py-1.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-xs font-extrabold transition-colors shrink-0"
-            >
-              {t(locale, 'التقرير الكامل والفريق', 'Full Report & Team')}
-            </button>
-          </div>
-          <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
+        <section className="space-y-3">
+          <SectionHeader
+            as="h3"
+            title={t(locale, 'مبيعات الفريق اليوم', "Today's Team Sales")}
+            subtitle={t(
+              locale,
+              'توزيع الفواتير وطرق الدفع لكل موظف',
+              'Invoice totals and payment split per team member'
+            )}
+            actions={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => jumpToSection('settings', 'settings-accountability')}
+              >
+                {t(locale, 'التقرير الكامل', 'Full Report')}
+              </Button>
+            }
+          />
 
-          <div className="divide-y divide-ps-border">
+          <div className="bg-surface border border-border rounded-[10px] overflow-hidden divide-y divide-border">
             {teamToday.employees.map((emp) => (
               <div
                 key={emp.userId}
-                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-ps-recessed/60 transition-colors"
+                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="min-w-0">
-                    <div dir="auto" className="font-extrabold text-ps-navy truncate">
-                      {emp.userName}
-                    </div>
-                    <div className="text-[11px] text-ps-muted font-semibold">
-                      {locale === 'en' ? getRoleLabelEnglish(emp.role) : getRoleLabelArabic(emp.role)}
-                      {emp.status !== 'ACTIVE' ? ` • ${emp.status}` : ''}
-                    </div>
+                <div className="min-w-0">
+                  <div dir="auto" className="font-medium text-ink-primary truncate">
+                    {emp.userName}
+                  </div>
+                  <div className="text-xs text-ink-muted">
+                    {locale === 'en' ? getRoleLabelEnglish(emp.role) : getRoleLabelArabic(emp.role)}
+                    {emp.status !== 'ACTIVE' ? ` • ${emp.status}` : ''}
                   </div>
                 </div>
 
@@ -344,361 +335,332 @@ export const DashboardPage: React.FC = () => {
                   {canSeePayments && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {emp.paymentBreakdown.CASH > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-ps-recessed border border-ps-border text-ps-navy text-[10px] font-bold">
+                        <Badge tone="neutral">
                           {t(locale, 'نقدي', 'Cash')}: {formatMoney(emp.paymentBreakdown.CASH, locale)}
-                        </span>
+                        </Badge>
                       )}
                       {emp.paymentBreakdown.INSTAPAY > 0 && (
-                        <span
-                          dir="ltr"
-                          className="px-2 py-0.5 rounded bg-brand-50 border border-brand-200 text-brand-900 text-[10px] font-bold"
-                        >
-                          InstaPay: {formatMoney(emp.paymentBreakdown.INSTAPAY, locale)}
-                        </span>
+                        <Badge tone="primary">
+                          <bdi dir="ltr">InstaPay: {formatMoney(emp.paymentBreakdown.INSTAPAY, locale)}</bdi>
+                        </Badge>
                       )}
                       {emp.paymentBreakdown.WALLET > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 text-[10px] font-bold">
+                        <Badge tone="warning">
                           {t(locale, 'محفظة', 'Wallet')}: {formatMoney(emp.paymentBreakdown.WALLET, locale)}
-                        </span>
+                        </Badge>
                       )}
                       {emp.paymentBreakdown.CARD > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-slate-200/80 border border-slate-300 text-ps-navy text-[10px] font-bold">
-                          {t(locale, 'فيزا', 'Card')}: {formatMoney(emp.paymentBreakdown.CARD, locale)}
-                        </span>
+                        <Badge tone="info">
+                          {t(locale, 'بطاقة', 'Card')}: {formatMoney(emp.paymentBreakdown.CARD, locale)}
+                        </Badge>
                       )}
                       {emp.completedSalesCount === 0 && (
-                        <span className="text-[11px] text-ps-muted font-semibold">
+                        <span className="text-xs text-ink-muted">
                           {t(locale, 'لا توجد مبيعات اليوم', 'No sales today')}
                         </span>
                       )}
                     </div>
                   )}
 
-                  <div className="text-end shrink-0 min-w-[84px]">
-                    <div className="font-black text-brand-800 text-sm">
+                  <div className="text-end shrink-0 min-w-[96px]">
+                    <div className="font-semibold text-sm text-primary">
                       {formatMoney(emp.completedSalesTotal, locale)} {currencyLabel}
                     </div>
-                    <div className="text-[10px] text-ps-muted font-bold">
+                    <div className="text-xs text-ink-muted">
                       {emp.completedSalesCount} {t(locale, 'فاتورة', 'inv')}
                     </div>
-                    {(emp.completedSalesCount > 0 || emp.returnedSalesCount > 0 || emp.voidedSalesCount > 0) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTodayEmployeeFilter(emp.userId);
-                          setTodayInvoicesOpen(true);
-                        }}
-                        className="mt-0.5 text-[11px] ps-link inline-flex items-center gap-1"
-                      >
-                        <Eye className="w-3 h-3 shrink-0" />
-                        <span>{t(locale, 'عرض الفواتير', 'Invoices')}</span>
-                      </button>
-                    )}
                   </div>
+
+                  {(emp.completedSalesCount > 0 ||
+                    emp.returnedSalesCount > 0 ||
+                    emp.voidedSalesCount > 0) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={<Eye className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        setTodayEmployeeFilter(emp.userId);
+                        setTodayInvoicesOpen(true);
+                      }}
+                    >
+                      {t(locale, 'فواتيره', 'View')}
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Actionable Operational Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Panel 1: Shortages */}
-        <div className="ps-card overflow-hidden flex flex-col">
-          <div className="px-4 sm:px-5 py-3 bg-ps-recessed border-b border-ps-border flex items-center justify-between gap-2">
-            <h3 className="font-extrabold text-sm text-ps-navy flex items-center gap-2">
-              <PackageSearch className="w-4 h-4 text-brand-700 shrink-0" />
-              <span>{t(locale, 'ماذا يجب شراؤه الآن؟ (النواقص)', 'Restock List (Shortages)')}</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => jumpToSection('purchases', 'purchases-new-invoice')}
-              className="px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold transition-colors shrink-0"
-            >
-              + {t(locale, 'طلب فاتورة', 'Order')}
-            </button>
-          </div>
+      {/* Actionable Queues: Shortages & Expiry */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Shortages Queue */}
+        <section className="space-y-3">
+          <SectionHeader
+            as="h3"
+            title={t(locale, 'قائمة النواقص للطلب', 'Restock List')}
+            actions={
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plus className="w-3.5 h-3.5 text-primary" />}
+                onClick={() => jumpToSection('purchases', 'purchases-new-invoice')}
+              >
+                {t(locale, 'طلب فاتورة', 'Order')}
+              </Button>
+            }
+          />
 
-          <div className="flex-1 divide-y divide-ps-border">
+          <div className="bg-surface border border-border rounded-[10px] overflow-hidden divide-y divide-border">
             {summary.lowStockItems.length === 0 ? (
-              <div className="p-6 text-center space-y-1.5">
-                <CheckCircle2 className="w-6 h-6 text-emerald-700 mx-auto" />
-                <p className="text-xs font-bold text-ps-muted">
-                  {t(locale, 'ممتاز! جميع الأصناف فوق حد إعادة الطلب.', 'All items are above reorder level.')}
-                </p>
-              </div>
+              <EmptyState
+                icon={<CheckCircle2 className="w-5 h-5 text-success" />}
+                title={t(locale, 'لا توجد نواقص حالياً', 'No shortages')}
+                description={t(
+                  locale,
+                  'جميع الأصناف فوق حد إعادة الطلب.',
+                  'All medicines are above reorder level.'
+                )}
+                className="py-8"
+              />
             ) : (
               summary.lowStockItems.map((item) => (
                 <div
                   key={item.productId}
-                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-xs ps-num"
+                  className="px-4 py-3 flex items-center justify-between gap-3 text-sm ps-num"
                 >
                   <div className="min-w-0">
-                    <div className="font-extrabold text-ps-navy truncate">
+                    <div className="font-medium text-ink-primary truncate">
                       <BidiText text={item.productName} />
                     </div>
-                    <div className="text-ps-muted font-semibold mt-0.5">
+                    <div className="text-xs text-ink-muted mt-0.5">
                       {t(locale, 'المتبقي:', 'Remaining:')}{' '}
-                      <strong className="text-amber-800 font-extrabold">
+                      <span className="text-warning font-medium">
                         {item.availableBoxes} {t(locale, 'علبة', 'boxes')}
-                      </strong>{' '}
-                      ({t(locale, 'حد الطلب:', 'min:')} {item.reorderLevelBoxes})
+                      </span>{' '}
+                      • {t(locale, 'حد الطلب:', 'min:')} {item.reorderLevelBoxes}
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded bg-brand-50 text-brand-900 font-extrabold border border-brand-200 shrink-0">
-                    {t(locale, `مقترح ${item.suggestedOrderBoxes} علب`, `Order ${item.suggestedOrderBoxes}`)}
-                  </span>
+                  <Badge tone="primary" className="shrink-0">
+                    {t(locale, `مقترح ${item.suggestedOrderBoxes}`, `Order ${item.suggestedOrderBoxes}`)}
+                  </Badge>
                 </div>
               ))
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Panel 2: Expiry Protection — Flat Full-Bleed Hairline Strips */}
-        <div className="ps-card overflow-hidden flex flex-col">
-          <div className="px-4 sm:px-5 py-3 bg-ps-recessed border-b border-ps-border">
-            <h3 className="font-extrabold text-sm text-ps-navy flex items-center gap-2">
-              <AlertOctagon className="w-4 h-4 text-red-700 shrink-0" />
-              <span>{t(locale, 'تنبيهات الصلاحية وحماية السيولة من الهالك', 'Expiry Protection Watchlist')}</span>
-            </h3>
-          </div>
+        {/* Expiry Watchlist */}
+        <section className="space-y-3">
+          <SectionHeader
+            as="h3"
+            title={t(locale, 'تنبيهات الصلاحية', 'Expiry Watchlist')}
+          />
 
-          <div className="flex-1 divide-y divide-ps-border">
+          <div className="bg-surface border border-border rounded-[10px] overflow-hidden divide-y divide-border">
             {summary.expiredBatches.length === 0 && summary.expiringSoonBatches.length === 0 ? (
-              <div className="p-6 text-center space-y-1.5">
-                <CheckCircle2 className="w-6 h-6 text-emerald-700 mx-auto" />
-                <p className="text-xs font-bold text-ps-muted">
-                  {t(
-                    locale,
-                    'لا توجد تشغيلات منتهية أو قريبة الانتهاء خلال 90 يوماً.',
-                    'No expired or near-expiry batches within 90 days.'
-                  )}
-                </p>
-              </div>
+              <EmptyState
+                icon={<CheckCircle2 className="w-5 h-5 text-success" />}
+                title={t(locale, 'لا توجد تنبيهات صلاحية', 'No expiry alerts')}
+                description={t(
+                  locale,
+                  'لا توجد تشغيلات منتهية أو قريبة الانتهاء خلال 90 يوماً.',
+                  'No expired or near-expiry batches within 90 days.'
+                )}
+                className="py-8"
+              />
             ) : (
               <>
                 {summary.expiredBatches.map((b) => (
                   <div
                     key={b.batchId}
-                    className="px-4 sm:px-5 py-3 bg-red-50 flex items-start sm:items-center justify-between gap-2.5 text-xs ps-num"
+                    className="px-4 py-3 bg-danger-soft/75 flex items-start sm:items-center justify-between gap-3 text-xs ps-num"
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <Ban className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                      <Ban className="w-4 h-4 text-danger shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="min-w-0 space-y-1">
-                        <div className="font-extrabold text-red-950 flex flex-wrap items-center gap-1.5">
+                        <div className="text-sm font-medium text-ink-primary flex flex-wrap items-center gap-1.5">
                           <BidiText text={b.productName} />
-                          <span className="ps-stamp bg-white border-red-300 text-red-900">
+                          <span className="ps-stamp bg-surface border-danger-border text-danger">
                             LOT {b.batchNumber}
                           </span>
                         </div>
-                        <div className="text-red-800 font-semibold leading-snug">
+                        <div className="text-danger">
                           {t(
                             locale,
-                            `منتهي منذ ${Math.abs(b.daysRemaining)} يوم — محظور البيع تلقائياً`,
-                            `Expired ${Math.abs(b.daysRemaining)}d ago — auto-blocked at POS`
+                            `منتهي منذ ${Math.abs(b.daysRemaining)} يوم — محظور البيع`,
+                            `Expired ${Math.abs(b.daysRemaining)}d ago — auto-blocked`
                           )}
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-red-100 text-red-950 border-2 border-red-700 font-black shrink-0">
+                    <Badge tone="danger" className="shrink-0">
                       {b.equivalentBoxes} {t(locale, 'علبة', 'box')}
-                    </span>
+                    </Badge>
                   </div>
                 ))}
 
                 {summary.expiringSoonBatches.map((b) => (
                   <div
                     key={b.batchId}
-                    className="px-4 sm:px-5 py-3 bg-amber-50/75 flex items-start sm:items-center justify-between gap-2.5 text-xs ps-num"
+                    className="px-4 py-3 bg-warning-soft/70 flex items-start sm:items-center justify-between gap-3 text-xs ps-num"
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+                      <AlertTriangle
+                        className="w-4 h-4 text-warning shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
                       <div className="min-w-0 space-y-1">
-                        <div className="font-extrabold text-amber-950 flex flex-wrap items-center gap-1.5">
+                        <div className="text-sm font-medium text-ink-primary flex flex-wrap items-center gap-1.5">
                           <BidiText text={b.productName} />
-                          <span className="ps-stamp bg-white border-amber-300 text-amber-950">
+                          <span className="ps-stamp bg-surface border-warning-border text-warning">
                             LOT {b.batchNumber}
                           </span>
-                          <span className="ps-stamp bg-white border-amber-300 text-amber-950">
+                          <span className="ps-stamp bg-surface border-warning-border text-warning">
                             EXP {b.expiryDate}
                           </span>
                         </div>
-                        <div className="text-amber-900 font-semibold leading-snug">
+                        <div className="text-warning">
                           {t(
                             locale,
-                            `ينتهي خلال ${b.daysRemaining} يوم — يُصرف أولاً بقاعدة FEFO`,
-                            `Expires in ${b.daysRemaining}d — prioritized by FEFO`
+                            `ينتهي خلال ${b.daysRemaining} يوم — يُصرف أولاً`,
+                            `Expires in ${b.daysRemaining}d — prioritized first`
                           )}
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-amber-400 text-ps-dark font-black shrink-0">
+                    <Badge tone="warning" className="shrink-0">
                       {b.equivalentBoxes} {t(locale, 'علبة', 'box')}
-                    </span>
+                    </Badge>
                   </div>
                 ))}
               </>
             )}
           </div>
-        </div>
+        </section>
       </div>
 
-      {/* Today's Sales Invoices List Popup */}
-      {todayInvoicesOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="today-invoices-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setTodayInvoicesOpen(false);
-          }}
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-2xl rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[88vh] flex flex-col">
-            <div className="bg-ps-dark text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <Receipt className="w-4 h-4 text-brand-400 shrink-0" />
-                <h3 id="today-invoices-modal-title" className="font-extrabold text-sm truncate">
-                  {t(locale, 'فواتير مبيعات اليوم', "Today's Sales Invoices")}
-                </h3>
-                <span className="ps-stamp-dark font-bold">{todayIso}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTodayInvoicesOpen(false)}
-                aria-label={t(locale, 'إغلاق', 'Close')}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
-
-            {canSeeEmployeePerf && (
-              <div className="px-4 sm:px-5 py-2.5 bg-ps-recessed border-b border-ps-border flex items-center justify-between gap-2 flex-wrap shrink-0">
-                <span className="text-xs font-extrabold text-ps-navy ps-num">
-                  {filteredTodaySales.length} {t(locale, 'فاتورة', 'invoice(s)')}
-                </span>
-                <select
-                  aria-label={t(locale, 'تصفية حسب الموظف', 'Filter by employee')}
-                  value={todayEmployeeFilter}
-                  onChange={(e) => setTodayEmployeeFilter(e.target.value)}
-                  className="ps-select text-xs min-h-[38px] py-1.5 w-full sm:w-52 bg-white"
-                >
-                  <option value="ALL">
-                    {t(locale, `كل الموظفين (${todaySales.length})`, `All employees (${todaySales.length})`)}
-                  </option>
-                  {pharmacyUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="overflow-y-auto flex-1 min-h-0 divide-y divide-ps-border bg-white safe-sheet-bottom sm:pb-0">
-              {filteredTodaySales.length === 0 ? (
-                <div className="p-8 text-center space-y-1.5">
-                  <Receipt className="w-6 h-6 text-slate-400 mx-auto" />
-                  <p className="text-xs font-bold text-ps-muted">
-                    {t(locale, 'لا توجد فواتير مبيعات مسجلة اليوم.', 'No sales invoices recorded today.')}
-                  </p>
-                </div>
-              ) : (
-                filteredTodaySales.map((sale) => {
-                  const itemsList = sale.items ?? [];
-                  const previewText = itemsList
-                    .map((i) => i.productName)
-                    .join(locale === 'en' ? ', ' : ' ، ');
-                  return (
-                    <div
-                      key={sale.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedSale(sale)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedSale(sale);
-                        }
-                      }}
-                      className="px-4 sm:px-5 py-3 space-y-1.5 text-xs ps-num hover:bg-ps-recessed/70 transition-colors cursor-pointer focus-visible:outline-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-wrap min-w-0">
-                          <span className="ps-stamp font-bold">{sale.receiptNumber}</span>
-                          <span className="text-[11px] text-ps-muted font-semibold">
-                            {new Date(sale.createdAt).toLocaleTimeString(
-                              locale === 'en' ? 'en-EG' : 'ar-EG',
-                              { hour: '2-digit', minute: '2-digit' }
-                            )}
-                          </span>
-                          <span className="text-[11px] font-bold text-slate-700 truncate max-w-[140px]">
-                            • <BidiText text={sale.createdByUserName} />
-                          </span>
-                          {sale.status !== 'COMPLETED' && (
-                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 border border-red-300 text-[10px] font-extrabold">
-                              {sale.status === 'RETURNED'
-                                ? t(locale, 'مرتجع', 'Returned')
-                                : t(locale, 'ملغاة', 'Voided')}
-                            </span>
-                          )}
-                        </div>
-                        <span className="font-black text-sm text-brand-800">
-                          {formatMoney(sale.totalAmount, locale)} {currencyLabel}
-                        </span>
-                      </div>
-
-                      {canSeePayments && (sale.payments ?? []).length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {(sale.payments ?? []).map((p, idx) => (
-                            <span
-                              key={`${sale.id}-dash-pay-${idx}`}
-                              className="px-2 py-0.5 rounded bg-brand-50 text-brand-900 border border-brand-200 text-[10px] font-extrabold"
-                            >
-                              {getPaymentMethodLabel(p.method, locale)}: {formatMoney(p.amount, locale)}{' '}
-                              {currencyLabel}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <div className="text-ps-muted font-semibold truncate min-w-0">
-                          <span className="text-ps-navy font-extrabold">
-                            {itemsList.length} {t(locale, 'أصناف', 'items')}
-                          </span>
-                          {previewText ? (
-                            <>
-                              {' • '}
-                              <BidiText text={previewText} />
-                            </>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedSale(sale);
-                          }}
-                          className="ps-link text-[11px] inline-flex items-center gap-1 shrink-0"
-                        >
-                          <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>{t(locale, 'عرض الفاتورة', 'View Invoice')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+      {/* Today's Sales Invoices Modal */}
+      <Modal
+        isOpen={todayInvoicesOpen}
+        onClose={() => setTodayInvoicesOpen(false)}
+        title={t(locale, 'فواتير مبيعات اليوم', "Today's Sales Invoices")}
+        headerBadge={<span className="ps-stamp">{todayIso}</span>}
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="xl"
+        bodyClassName="p-0"
+      >
+        {canSeeEmployeePerf && (
+          <div className="px-5 py-3 bg-subtle/60 border-b border-border flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs font-medium text-ink-secondary ps-num">
+              {filteredTodaySales.length} {t(locale, 'فاتورة', 'invoice(s)')}
+            </span>
+            <SelectField
+              size="sm"
+              aria-label={t(locale, 'تصفية حسب الموظف', 'Filter by employee')}
+              containerClassName="w-full sm:w-56"
+              value={todayEmployeeFilter}
+              onChange={(e) => setTodayEmployeeFilter(e.target.value)}
+            >
+              <option value="ALL">
+                {t(locale, `كل الموظفين (${todaySales.length})`, `All employees (${todaySales.length})`)}
+              </option>
+              {pharmacyUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </SelectField>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Full Sale Invoice Details Popup */}
+        {filteredTodaySales.length === 0 ? (
+          <EmptyState
+            icon={<Receipt className="w-6 h-6" />}
+            title={t(locale, 'لا توجد فواتير مبيعات اليوم', 'No sales invoices today')}
+          />
+        ) : (
+          <div className="divide-y divide-border">
+            {filteredTodaySales.map((sale) => {
+              const itemsList = sale.items ?? [];
+              const previewText = itemsList
+                .map((i) => i.productName)
+                .join(locale === 'en' ? ', ' : ' ، ');
+              return (
+                <div
+                  key={sale.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedSale(sale)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedSale(sale);
+                    }
+                  }}
+                  className="px-5 py-3.5 space-y-1.5 text-xs ps-num hover:bg-subtle/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="ps-stamp">{sale.receiptNumber}</span>
+                      <span className="text-ink-muted">
+                        {new Date(sale.createdAt).toLocaleTimeString(
+                          locale === 'en' ? 'en-EG' : 'ar-EG',
+                          { hour: '2-digit', minute: '2-digit' }
+                        )}
+                      </span>
+                      <span className="font-medium text-ink-secondary truncate max-w-[160px]">
+                        • <BidiText text={sale.createdByUserName} />
+                      </span>
+                      {sale.status !== 'COMPLETED' && (
+                        <Badge tone={sale.status === 'RETURNED' ? 'warning' : 'danger'}>
+                          {sale.status === 'RETURNED'
+                            ? t(locale, 'مرتجع', 'Returned')
+                            : t(locale, 'ملغاة', 'Voided')}
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="font-semibold text-sm text-primary">
+                      {formatMoney(sale.totalAmount, locale)} {currencyLabel}
+                    </span>
+                  </div>
+
+                  {canSeePayments && (sale.payments ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(sale.payments ?? []).map((p, idx) => (
+                        <Badge key={`${sale.id}-dash-pay-${idx}`} tone="neutral">
+                          {getPaymentMethodLabel(p.method, locale)}: {formatMoney(p.amount, locale)}{' '}
+                          {currencyShort}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-ink-muted truncate min-w-0">
+                      <span className="text-ink-primary font-medium">
+                        {itemsList.length} {t(locale, 'أصناف', 'items')}
+                      </span>
+                      {previewText ? (
+                        <>
+                          {' • '}
+                          <BidiText text={previewText} />
+                        </>
+                      ) : null}
+                    </div>
+                    <span className="ps-link text-xs inline-flex items-center gap-1 shrink-0">
+                      <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t(locale, 'عرض', 'View')}</span>
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+
       <SaleInvoiceDetailsModal sale={selectedSale} onClose={() => setSelectedSale(null)} />
     </div>
   );
