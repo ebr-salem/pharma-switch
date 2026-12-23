@@ -7,14 +7,13 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Edit3,
   PackagePlus,
   Plus,
-  Search,
-  Sparkles,
   Truck,
-  X,
 } from 'lucide-react';
 import {
   baseUnitsToEquivalentBoxes,
@@ -38,9 +37,24 @@ import {
 import { localDb } from '../../infrastructure/db/DexieDatabase';
 import { OfflinePharmacyService } from '../../application/OfflinePharmacyService';
 import { CameraScannerModal } from '../components/CameraScannerModal';
+import { CopyBarcodeChip } from '../components/CopyBarcodeChip';
 import { SmartMedicineLookupBar } from '../components/SmartMedicineLookupBar';
 import { BidiText } from '../components/BidiText';
-import { ActionTooltip, IconActionButton } from '../components/ActionControls';
+import { IconActionButton } from '../components/ActionControls';
+import {
+  Badge,
+  Button,
+  DateField,
+  EmptyState,
+  Modal,
+  NumericInput,
+  SearchInput,
+  SectionHeader,
+  SegmentedTabs,
+  SelectField,
+  Switch,
+  TextField,
+} from '../components/ui';
 import { useApp, useSectionJumpTarget } from '../context/AppContext';
 import { formatMoney, formatStockForLocale, t } from '../i18n/teamTranslations';
 
@@ -66,21 +80,23 @@ export const InventoryPage: React.FC = () => {
   const canSeeCost = activeUser
     ? hasAnyPermission(activeUser, ['VIEW_PROFIT_NUMBERS', 'PURCHASE_CREATE'])
     : false;
+
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('ALL');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [modalScannerOpen, setModalScannerOpen] = useState(false);
 
-  // Add/Edit Product Modal (Preserves all 12 MVP Medicine & Initial Stock fields)
+  // Add/Edit Product Modal (Preserves ALL 12 MVP Medicine & Initial Stock fields)
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
   const [initialLookupSeed, setInitialLookupSeed] = useState('');
+  const [showOpeningStock, setShowOpeningStock] = useState(false);
   const [openingBoxes, setOpeningBoxes] = useState('0');
   const [openingExpiry, setOpeningExpiry] = useState(defaultOneYearAheadIso);
   const [openingNetCost, setOpeningNetCost] = useState('');
   const [openingBatchNumber, setOpeningBatchNumber] = useState('');
   const [openingSupplierId, setOpeningSupplierId] = useState('');
 
-  // Field Ownership & Catalog Provenance State (Section 10)
+  // Field Ownership & Catalog Provenance State
   const [pharmacistEditedFields, setPharmacistEditedFields] = useState<Set<string>>(
     () => new Set()
   );
@@ -90,7 +106,7 @@ export const InventoryPage: React.FC = () => {
     packageReliable: boolean;
   } | null>(null);
 
-  // Scenario B: Recognized Existing Pharmacy Product inside the Medicine Entry Workflow
+  // Scenario B: Recognized Existing Pharmacy Product
   const [recognizedExistingProduct, setRecognizedExistingProduct] = useState<{
     product: Product;
     catalogRefPrice: number | null;
@@ -244,6 +260,7 @@ export const InventoryPage: React.FC = () => {
     setOpeningExpiry(parsed.expiryDate ?? defaultOneYearAheadIso());
     setOpeningBatchNumber(parsed.batchNumber ?? '');
     setOpeningSupplierId('');
+    setShowOpeningStock(Boolean(parsed.expiryDate || parsed.batchNumber));
   }, []);
 
   const openExistingProductStockEntry = useCallback(
@@ -258,7 +275,6 @@ export const InventoryPage: React.FC = () => {
       setAddStockExpiry(parsedScan?.expiryDate ?? defaultOneYearAheadIso());
       setAddStockBatchNum(parsedScan?.batchNumber ?? '');
       setAddStockSupplierId('');
-      // Ensure modal container is open
       setEditingProduct((prev) => prev ?? { ...product });
     },
     [batches]
@@ -266,7 +282,6 @@ export const InventoryPage: React.FC = () => {
 
   const handleSelectSmartSuggestion = useCallback(
     (result: UnifiedMedicineSearchResult, parsedScan?: ParsedBarcodeResult) => {
-      // Scenario B: Product already exists in this pharmacy -> recognize it & offer stock addition without duplicating!
       if (result.existingProduct) {
         openExistingProductStockEntry(
           result.existingProduct,
@@ -276,8 +291,6 @@ export const InventoryPage: React.FC = () => {
         return;
       }
 
-      // Scenario A: New medicine from Central Catalog -> populate verified Central Product Information ONLY,
-      // never overwrite pharmacist-edited fields, and keep selling price as an explicit suggestion for confirmation!
       setRecognizedExistingProduct(null);
 
       setEditingProduct((prev) => {
@@ -301,7 +314,6 @@ export const InventoryPage: React.FC = () => {
         next.manufacturer = result.manufacturer || base.manufacturer || '';
         next.category = result.category || base.category || 'أدوية عامة';
 
-        // Package structure populated ONLY when reliable and untouched by pharmacist
         if (
           result.packageReliable &&
           result.stripsPerBox !== null &&
@@ -318,12 +330,13 @@ export const InventoryPage: React.FC = () => {
         return next;
       });
 
-      // Extract GS1 DataMatrix expiry / batch if scanned from physical box and untouched
       if (parsedScan?.expiryDate && !pharmacistEditedFields.has('openingExpiry')) {
         setOpeningExpiry(parsedScan.expiryDate);
+        setShowOpeningStock(true);
       }
       if (parsedScan?.batchNumber) {
         setOpeningBatchNumber(parsedScan.batchNumber);
+        setShowOpeningStock(true);
       }
 
       setSuggestedCatalogPrice(result.suggestedPublicPrice);
@@ -352,9 +365,11 @@ export const InventoryPage: React.FC = () => {
       });
       if (parsedBarcode.expiryDate && !pharmacistEditedFields.has('openingExpiry')) {
         setOpeningExpiry(parsedBarcode.expiryDate);
+        setShowOpeningStock(true);
       }
       if (parsedBarcode.batchNumber) {
         setOpeningBatchNumber(parsedBarcode.batchNumber);
+        setShowOpeningStock(true);
       }
     },
     [pharmacistEditedFields]
@@ -366,20 +381,24 @@ export const InventoryPage: React.FC = () => {
     setSuggestedCatalogPrice(null);
     setCatalogFilledNotice(null);
     setInitialLookupSeed('');
+    setShowOpeningStock(false);
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePharmacy || !activeUser || !editingProduct) return;
 
-    // Duplicate barcode check before creating a brand-new product: recognize existing pharmacy product gracefully
     const cleanBc = (editingProduct.barcode ?? '').trim();
     if (!editingProduct.id && cleanBc) {
       const existingByBc = products.find((p) => p.barcode.trim() === cleanBc);
       if (existingByBc) {
         openExistingProductStockEntry(existingByBc, suggestedCatalogPrice);
         showToast(
-          `هذا الباركود مسجل بالفعل للصنف "${existingByBc.name}" — يمكنك إضافة رصيد له مباشرة.`,
+          t(
+            locale,
+            `هذا الباركود مسجل بالفعل للصنف "${existingByBc.name}" — يمكنك إضافة رصيد له مباشرة.`,
+            `This barcode belongs to "${existingByBc.name}" — add stock directly below.`
+          ),
           'info'
         );
         return;
@@ -388,7 +407,10 @@ export const InventoryPage: React.FC = () => {
 
     const sellingPrice = Number(editingProduct.defaultBoxSalePrice ?? 0);
     if (!Number.isFinite(sellingPrice) || sellingPrice < 0.5) {
-      showToast('يرجى إدخال أو اعتماد سعر بيع العلبة للجمهور (ج.م).', 'error');
+      showToast(
+        t(locale, 'يرجى إدخال سعر بيع العلبة للجمهور.', 'Please enter the box selling price.'),
+        'error'
+      );
       return;
     }
 
@@ -425,9 +447,9 @@ export const InventoryPage: React.FC = () => {
             : undefined,
       });
       closeProductModal();
-      showToast('تم حفظ بيانات الصنف بنجاح', 'success');
+      showToast(t(locale, 'تم حفظ بيانات الصنف بنجاح', 'Medicine saved successfully'), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر حفظ الصنف', 'error');
+      showToast(err instanceof Error ? err.message : t(locale, 'تعذر حفظ الصنف', 'Save failed'), 'error');
     }
   };
 
@@ -452,11 +474,15 @@ export const InventoryPage: React.FC = () => {
 
       closeProductModal();
       showToast(
-        `تمت إضافة ${boxesNum} علبة لرصيد "${recognizedExistingProduct.product.name}" (تشغيلة ${batch.batchNumber}) بنجاح!`,
+        t(
+          locale,
+          `تمت إضافة ${boxesNum} علبة لرصيد "${recognizedExistingProduct.product.name}" (تشغيلة ${batch.batchNumber})`,
+          `Added ${boxesNum} boxes to "${recognizedExistingProduct.product.name}" (${batch.batchNumber})`
+        ),
         'success'
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر إضافة الرصيد', 'error');
+      showToast(err instanceof Error ? err.message : t(locale, 'تعذر إضافة الرصيد', 'Failed to add stock'), 'error');
     }
   };
 
@@ -478,9 +504,12 @@ export const InventoryPage: React.FC = () => {
         reason: adjReason,
       });
       setAdjustTarget(null);
-      showToast('تمت تسوية الجرد وحفظ العملية في سجل المراجعة', 'success');
+      showToast(
+        t(locale, 'تمت تسوية الجرد وحفظ العملية في سجل المراجعة', 'Stocktake saved to audit log'),
+        'success'
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر حفظ الجرد', 'error');
+      showToast(err instanceof Error ? err.message : t(locale, 'تعذر حفظ الجرد', 'Stocktake failed'), 'error');
     }
   };
 
@@ -491,319 +520,293 @@ export const InventoryPage: React.FC = () => {
   }, [recognizedExistingProduct, batches]);
 
   return (
-    <div className="p-3 sm:p-5 max-w-6xl mx-auto space-y-4">
-      {/* Top Search & Action Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-ps-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t(
-              locale,
-              'بحث في المخزن بالاسم (عربي/إنجليزي) أو المادة الفعالة أو الباركود...',
-              'Search inventory by name, active ingredient, or barcode...'
+    <div className="px-3 py-4 sm:px-5 sm:py-6 max-w-6xl mx-auto space-y-5">
+      <SectionHeader
+        as="h2"
+        size="page"
+        title={t(locale, 'المخزون والجرد', 'Inventory & Stock')}
+        subtitle={t(
+          locale,
+          'إدارة الأصناف والتشغيلات ومتابعة النواقص والصلاحيات',
+          'Manage medicines, batches, low-stock alerts, and expiry dates'
+        )}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => setScannerOpen(true)}
+              icon={<Camera className="w-4 h-4 text-ink-secondary" />}
+            >
+              {t(locale, 'باركود', 'Scan')}
+            </Button>
+            {canEditCatalog && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => openNewProductModal()}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                {t(locale, 'صنف جديد', 'New Medicine')}
+              </Button>
             )}
-            className="w-full min-h-[44px] ps-10 pe-9 py-2.5 rounded-lg bg-white border border-ps-strong text-sm font-bold text-ps-navy placeholder:text-slate-400 placeholder:font-normal shadow-ps-card focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20"
-          />
-          {search && (
-            <ActionTooltip
-              label={t(locale, 'مسح البحث', 'Clear search')}
-              placement="bottom"
-              className="absolute end-2.5 top-1/2 -translate-y-1/2 inline-flex"
-            >
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label={t(locale, 'مسح البحث', 'Clear search')}
-                className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-ps-navy hover:bg-ps-recessed"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </ActionTooltip>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 sm:flex gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setScannerOpen(true)}
-            className="ps-btn-navy text-xs sm:text-sm px-3.5"
-          >
-            <Camera className="w-4 h-4 shrink-0" />
-            <span>{t(locale, 'بحث بباركود', 'Scan Barcode')}</span>
-          </button>
-          {canEditCatalog && (
-            <button
-              type="button"
-              onClick={() => openNewProductModal()}
-              className="ps-btn-primary text-xs sm:text-sm px-4"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>{t(locale, 'صنف جديد', 'New Medicine')}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Quick Filter Dosage Tabs with Live Counts */}
-      <div
-        ref={inventoryListRef}
-        data-testid="inventory-alerts-section"
-        className="ps-card p-1.5 flex sm:flex-wrap gap-1 overflow-x-auto sm:overflow-visible no-scrollbar"
-      >
-        {(
-          [
-            { id: 'ALL', label: t(locale, 'كل الأصناف', 'All Items'), count: filterCounts.ALL },
-            { id: 'LOW_STOCK', label: t(locale, 'نواقص قاربت النفاد', 'Low Stock'), count: filterCounts.LOW_STOCK },
-            { id: 'NEAR_EXPIRY', label: t(locale, 'قرب انتهاء الصلاحية', 'Near Expiry'), count: filterCounts.NEAR_EXPIRY },
-            { id: 'EXPIRED', label: t(locale, 'منتهي الصلاحية', 'Expired'), count: filterCounts.EXPIRED },
-            { id: 'MULTI_PRICE', label: t(locale, 'تسعيرتان على الرف', 'Dual Price'), count: filterCounts.MULTI_PRICE },
-          ] as { id: FilterMode; label: string; count: number }[]
-        ).map((f) => {
-          const active = filterMode === f.id;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setFilterMode(f.id)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ps-num ${
-                active
-                  ? 'bg-ps-dark text-white shadow-sm ring-1 ring-brand-500/40'
-                  : 'bg-white text-ps-muted hover:text-ps-navy hover:bg-ps-recessed'
-              }`}
-            >
-              <span>{f.label}</span>
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                  active ? 'bg-brand-600 text-white' : 'bg-ps-recessed text-ps-navy border border-ps-border'
-                }`}
-              >
-                {f.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Inventory & Batches List */}
-      <div className="space-y-3">
-        {rows.length === 0 ? (
-          <div className="ps-card p-10 text-center space-y-2">
-            <Boxes className="w-7 h-7 text-slate-400 mx-auto" />
-            <div className="text-sm font-extrabold text-ps-navy">
-              {t(locale, 'لا توجد أصناف مطابقة للفلتر أو البحث الحالي', 'No items match this filter or search')}
-            </div>
-            <p className="text-xs text-ps-muted">
-              {t(
-                locale,
-                'جرّب تغيير الفلتر بالأعلى أو أضف صنفاً جديداً للمخزن.',
-                'Try another filter above or add a new medicine.'
-              )}
-            </p>
           </div>
+        }
+      />
+
+      {/* Search + Inline Filter Tabs */}
+      <div className="space-y-3">
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          clearLabel={t(locale, 'مسح البحث', 'Clear search')}
+          placeholder={t(
+            locale,
+            'بحث بالاسم (عربي/إنجليزي)، المادة الفعالة، أو الباركود...',
+            'Search by name, active ingredient, or barcode...'
+          )}
+        />
+
+        <div ref={inventoryListRef} data-testid="inventory-alerts-section">
+          <SegmentedTabs<FilterMode>
+            variant="underline"
+            ariaLabel={t(locale, 'تصفية المخزون', 'Inventory filters')}
+            value={filterMode}
+            onChange={setFilterMode}
+            options={[
+              { id: 'ALL', label: t(locale, 'الكل', 'All'), count: filterCounts.ALL },
+              { id: 'LOW_STOCK', label: t(locale, 'نواقص', 'Low Stock'), count: filterCounts.LOW_STOCK },
+              { id: 'NEAR_EXPIRY', label: t(locale, 'قريب الانتهاء', 'Near Expiry'), count: filterCounts.NEAR_EXPIRY },
+              { id: 'EXPIRED', label: t(locale, 'منتهي', 'Expired'), count: filterCounts.EXPIRED },
+              { id: 'MULTI_PRICE', label: t(locale, 'تسعيرتان', 'Dual Price'), count: filterCounts.MULTI_PRICE },
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* Unified Ruled Inventory Ledger */}
+      <div className="bg-surface border border-border rounded-[10px] overflow-hidden">
+        {rows.length === 0 ? (
+          <EmptyState
+            icon={<Boxes className="w-6 h-6" />}
+            title={t(locale, 'لا توجد أصناف مطابقة', 'No medicines match')}
+            description={t(
+              locale,
+              'جرّب تغيير الفلتر بالأعلى أو أضف صنفاً جديداً للمخزن.',
+              'Try another filter above or add a new medicine.'
+            )}
+            action={
+              canEditCatalog ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus className="w-4 h-4" />}
+                  onClick={() => openNewProductModal()}
+                >
+                  {t(locale, 'إضافة صنف جديد', 'Add Medicine')}
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
-          rows.map(({ product, inspection, isLowStock }) => (
-            <div key={product.id} className="ps-card overflow-hidden">
-              <div className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-extrabold text-base text-ps-navy leading-snug">
-                      <BidiText text={product.name} />
-                    </h3>
-                    {isLowStock && (
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-extrabold ps-num">
-                        {t(locale, `ناقص (حد ${product.reorderLevelBoxes})`, `Low (min ${product.reorderLevelBoxes})`)}
-                      </span>
-                    )}
-                    {inspection.hasMultiplePrices && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-950 border border-amber-300 text-[11px] font-extrabold ps-num">
-                        <AlertTriangle className="w-3 h-3 text-amber-700 shrink-0" />
-                        <span>
-                          {t(locale, 'تسعيرتان:', 'Dual price:')} {inspection.distinctSalePrices.join(' / ')} {currencyShort}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-ps-muted font-medium">
-                    <span>{product.activeIngredient || t(locale, 'بدون مادة فعالة', 'No active ingredient')}</span>
-                    {product.manufacturer && <span>• {product.manufacturer}</span>}
-                    <span className="ps-stamp">{product.barcode || '—'}</span>
-                    <span className="ps-num">
-                      {product.stripsPerBox} {t(locale, 'شريط', 'strips')} × {product.piecesPerStrip}{' '}
-                      {t(locale, 'قرص', 'pcs')}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-ps-border shrink-0">
-                  <div className="text-start sm:text-end ps-num me-1">
-                    <div className="text-[11px] text-ps-muted font-bold">
-                      {t(locale, 'الرصيد الصالح للبيع', 'Sellable Stock')}
-                    </div>
-                    <div className="text-sm sm:text-base font-black text-brand-800">
-                      {formatStockForLocale(product, inspection.totalSellableBaseUnits, locale)}
-                    </div>
-                  </div>
-                  {canAddStock && (
-                    <button
-                      type="button"
-                      onClick={() => openExistingProductStockEntry(product)}
-                      className="min-h-[38px] px-2.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
-                      title={t(locale, 'إضافة رصيد لهذا الصنف', 'Add stock batch')}
-                    >
-                      <PackagePlus className="w-3.5 h-3.5" />
-                      <span>+ {t(locale, 'رصيد', 'Stock')}</span>
-                    </button>
-                  )}
-                  {canEditCatalog && (
-                    <>
-                      <span className="hidden sm:inline-flex">
-                        <IconActionButton
-                          label={t(locale, 'تعديل بيانات الصنف', 'Edit medicine')}
-                          icon={<Edit3 className="w-4 h-4" />}
-                          onClick={() => {
-                            setRecognizedExistingProduct(null);
-                            setSuggestedCatalogPrice(null);
-                            setCatalogFilledNotice(null);
-                            setPharmacistEditedFields(new Set());
-                            setEditingProduct(product);
-                          }}
-                        />
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRecognizedExistingProduct(null);
-                          setSuggestedCatalogPrice(null);
-                          setCatalogFilledNotice(null);
-                          setPharmacistEditedFields(new Set());
-                          setEditingProduct(product);
-                        }}
-                        className="sm:hidden min-h-[38px] px-2.5 py-2 rounded-lg bg-white hover:bg-ps-recessed border border-ps-strong text-ps-navy text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>{t(locale, 'تعديل', 'Edit')}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Active & Expired Batches — Full-Width Structured Multi-Column Ledger Rows */}
-              <div className="bg-ps-recessed border-t border-ps-border divide-y divide-ps-border">
-                {[...inspection.sellableBatches, ...inspection.expiredBatches].map((b) => {
-                  const days = daysUntilExpiry(b.expiryDate);
-                  const expired = days < 0;
-                  const near = !expired && days <= 90;
-
-                  return (
-                    <div
-                      key={b.id}
-                      className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
-                        expired
-                          ? 'bg-red-50 text-red-950'
-                          : near
-                            ? 'bg-amber-50/80 text-amber-950'
-                            : 'bg-ps-recessed text-ps-navy'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center gap-2 min-w-0 ps-num">
-                        <span className="ps-stamp bg-white">LOT {b.batchNumber}</span>
-                        <span className="ps-stamp bg-white">EXP {b.expiryDate}</span>
-                        {b.supplierId && supplierById.has(b.supplierId) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-ps-border text-[11px] font-bold text-ps-navy">
-                            <Truck className="w-3 h-3 text-brand-700 shrink-0" />
-                            <span>{supplierById.get(b.supplierId)!.name}</span>
-                          </span>
+          <div className="divide-y divide-border">
+            {rows.map(({ product, inspection, isLowStock }) => {
+              const allBatches = [...inspection.sellableBatches, ...inspection.expiredBatches];
+              return (
+                <div key={product.id} className="bg-surface">
+                  {/* Product Header Row */}
+                  <div className="px-4 sm:px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-semibold text-[15px] text-ink-primary leading-snug">
+                          <BidiText text={product.name} />
+                        </h3>
+                        {isLowStock && (
+                          <Badge tone="warning" className="ps-num">
+                            {t(locale, `ناقص (حد ${product.reorderLevelBoxes})`, `Low (min ${product.reorderLevelBoxes})`)}
+                          </Badge>
                         )}
-                        {expired && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-950 border-2 border-red-700 px-2 py-0.5 rounded font-black">
-                            <Ban className="w-2.5 h-2.5 text-red-700" />
-                            <span>{t(locale, 'منتهي', 'Expired')}</span>
-                          </span>
-                        )}
-                        {near && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-400 text-ps-dark px-2 py-0.5 rounded font-black">
-                            <AlertTriangle className="w-2.5 h-2.5" />
-                            <span>{t(locale, `باقي ${days} يوم`, `${days}d left`)}</span>
-                          </span>
+                        {inspection.hasMultiplePrices && (
+                          <Badge tone="warning" icon={<AlertTriangle className="w-3 h-3" />} className="ps-num">
+                            {t(locale, 'تسعيرتان:', 'Dual:')} {inspection.distinctSalePrices.join(' / ')} {currencyShort}
+                          </Badge>
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-5 gap-y-2 ps-num shrink-0">
-                        <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-ps-muted">
-                          <span>
-                            {t(locale, 'بيع:', 'Sale:')}{' '}
-                            <strong className="text-ps-navy font-extrabold">
-                              {formatMoney(b.salePricePerBox, locale)} {currencyShort}
-                            </strong>
-                          </span>
-                          {canSeeCost && (
-                            <span>
-                              {t(locale, 'تكلفة:', 'Cost:')}{' '}
-                              <strong className="text-ps-navy font-bold">
-                                {formatMoney(b.netCostPerBox, locale)} {currencyShort}
-                              </strong>
-                            </span>
-                          )}
-                          {canSeeCost && b.salePricePerBox > b.netCostPerBox && (
-                            <span>
-                              {t(locale, 'ربح:', 'Profit:')}{' '}
-                              <strong className="text-emerald-800 font-extrabold">
-                                {formatMoney(roundMoney(b.salePricePerBox - b.netCostPerBox), locale)}{' '}
-                                {currencyShort}
-                              </strong>
-                            </span>
-                          )}
-                          <span className="font-black text-brand-800 text-xs">
-                            {formatStockForLocale(product, b.quantityBaseUnits, locale)}
-                          </span>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
+                        <span className="text-ink-secondary">
+                          {product.activeIngredient || t(locale, 'بدون مادة فعالة', 'No active ingredient')}
+                        </span>
+                        {product.manufacturer && <span>• {product.manufacturer}</span>}
+                        {product.barcode && <CopyBarcodeChip barcode={product.barcode} />}
+                        <span className="ps-num">
+                          {product.stripsPerBox} {t(locale, 'شريط', 'strips')} × {product.piecesPerStrip}{' '}
+                          {t(locale, 'قرص', 'pcs')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between md:justify-end gap-4 pt-2 md:pt-0 border-t md:border-t-0 border-border shrink-0">
+                      <div className="flex items-baseline gap-4 ps-num">
+                        <div className="text-start md:text-end">
+                          <div className="text-xs text-ink-muted">{t(locale, 'سعر العلبة', 'Box price')}</div>
+                          <div className="text-sm font-semibold text-ink-primary">
+                            {formatMoney(
+                              inspection.primaryFefoBatch?.salePricePerBox ?? product.defaultBoxSalePrice,
+                              locale
+                            )}{' '}
+                            {currencyShort}
+                          </div>
                         </div>
 
-                        {canAdjustInventory && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const basePerBox = getBaseUnitsPerBox(product);
-                              const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
-                              const remStrips =
-                                product.stripsPerBox > 1
-                                  ? Math.floor(
-                                      (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
-                                    )
-                                  : 0;
-                              setAdjBoxes(String(boxes));
-                              setAdjStrips(String(remStrips));
-                              setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
-                              setAdjustTarget({ product, batch: b });
-                            }}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 border border-ps-strong text-ps-navy font-extrabold flex items-center gap-1.5 shrink-0 transition-colors"
+                        <div className="text-start md:text-end">
+                          <div className="text-xs text-ink-muted">{t(locale, 'الرصيد الصالح', 'Sellable')}</div>
+                          <div className="text-sm font-semibold text-primary">
+                            {formatStockForLocale(product, inspection.totalSellableBaseUnits, locale)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {canAddStock && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<PackagePlus className="w-3.5 h-3.5 text-primary" />}
+                            onClick={() => openExistingProductStockEntry(product)}
                           >
-                            <ClipboardCheck className="w-3.5 h-3.5" />
-                            <span>{t(locale, 'جرد', 'Count')}</span>
-                          </button>
+                            {t(locale, 'رصيد', 'Stock')}
+                          </Button>
+                        )}
+                        {canEditCatalog && (
+                          <IconActionButton
+                            label={t(locale, 'تعديل بيانات الصنف', 'Edit medicine')}
+                            icon={<Edit3 className="w-4 h-4" />}
+                            onClick={() => {
+                              setRecognizedExistingProduct(null);
+                              setSuggestedCatalogPrice(null);
+                              setCatalogFilledNotice(null);
+                              setPharmacistEditedFields(new Set());
+                              setEditingProduct(product);
+                            }}
+                          />
                         )}
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
 
-                {inspection.sellableBatches.length === 0 &&
-                  inspection.expiredBatches.length === 0 && (
-                    <div className="px-4 py-3 text-xs text-ps-muted font-medium">
-                      {t(
-                        locale,
-                        'لا توجد تشغيلات برصيد حالياً — اضغط «+ رصيد» أو أضف عبر «المشتريات».',
-                        'No active batches — click "+ Stock" or record a purchase invoice.'
-                      )}
-                    </div>
-                  )}
-              </div>
-            </div>
-          ))
+                  {/* Nested Batch Sub-Rows — Flat Subtle Ledger */}
+                  <div className="bg-subtle/55 border-t border-border divide-y divide-border">
+                    {allBatches.map((b) => {
+                      const days = daysUntilExpiry(b.expiryDate);
+                      const expired = days < 0;
+                      const near = !expired && days <= 90;
+
+                      return (
+                        <div
+                          key={b.id}
+                          className={`px-4 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                            expired
+                              ? 'bg-danger-soft/75'
+                              : near
+                                ? 'bg-warning-soft/75'
+                                : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center gap-2 min-w-0 ps-num">
+                            <span className="ps-stamp bg-surface">LOT {b.batchNumber}</span>
+                            <span className="ps-stamp bg-surface">EXP {b.expiryDate}</span>
+                            {b.supplierId && supplierById.has(b.supplierId) && (
+                              <span className="inline-flex items-center gap-1 text-xs text-ink-secondary">
+                                <Truck className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                                <span>{supplierById.get(b.supplierId)!.name}</span>
+                              </span>
+                            )}
+                            {expired && (
+                              <Badge tone="danger" icon={<Ban className="w-3 h-3" />}>
+                                {t(locale, 'منتهي', 'Expired')}
+                              </Badge>
+                            )}
+                            {near && (
+                              <Badge tone="warning" icon={<AlertTriangle className="w-3 h-3" />}>
+                                {t(locale, `باقي ${days} يوم`, `${days}d left`)}
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 ps-num shrink-0">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
+                              <span>
+                                {t(locale, 'بيع:', 'Sale:')}{' '}
+                                <span className="text-ink-primary font-medium">
+                                  {formatMoney(b.salePricePerBox, locale)} {currencyShort}
+                                </span>
+                              </span>
+                              {canSeeCost && (
+                                <span>
+                                  {t(locale, 'تكلفة:', 'Cost:')}{' '}
+                                  <span className="text-ink-primary font-medium">
+                                    {formatMoney(b.netCostPerBox, locale)} {currencyShort}
+                                  </span>
+                                </span>
+                              )}
+                              {canSeeCost && b.salePricePerBox > b.netCostPerBox && (
+                                <span>
+                                  {t(locale, 'ربح:', 'Profit:')}{' '}
+                                  <span className="text-success font-medium">
+                                    {formatMoney(roundMoney(b.salePricePerBox - b.netCostPerBox), locale)}{' '}
+                                    {currencyShort}
+                                  </span>
+                                </span>
+                              )}
+                              <span className="font-semibold text-ink-primary">
+                                {formatStockForLocale(product, b.quantityBaseUnits, locale)}
+                              </span>
+                            </div>
+
+                            {canAdjustInventory && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="min-h-[32px] px-2.5 py-1"
+                                icon={<ClipboardCheck className="w-3.5 h-3.5 text-ink-secondary" />}
+                                onClick={() => {
+                                  const basePerBox = getBaseUnitsPerBox(product);
+                                  const boxes = Math.floor(b.quantityBaseUnits / basePerBox);
+                                  const remStrips =
+                                    product.stripsPerBox > 1
+                                      ? Math.floor(
+                                          (b.quantityBaseUnits % basePerBox) / product.piecesPerStrip
+                                        )
+                                      : 0;
+                                  setAdjBoxes(String(boxes));
+                                  setAdjStrips(String(remStrips));
+                                  setAdjReason(expired ? 'EXPIRED_WRITE_OFF' : 'STOCKTAKE');
+                                  setAdjustTarget({ product, batch: b });
+                                }}
+                              >
+                                {t(locale, 'جرد', 'Count')}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {allBatches.length === 0 && (
+                      <div className="px-4 sm:px-5 py-2.5 text-xs text-ink-muted">
+                        {t(
+                          locale,
+                          'لا توجد تشغيلات برصيد حالياً — اضغط «رصيد» لإضافة كمية أو سجّل فاتورة مشتريات.',
+                          'No active batches — click "Stock" to add units or record a purchase invoice.'
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -821,44 +824,37 @@ export const InventoryPage: React.FC = () => {
           if (found) {
             setSearch(found.barcode);
             openExistingProductStockEntry(found, null, parsed);
-            showToast(`تم التعرف على "${found.name}" المسجل بصيدليتك.`, 'info');
+            showToast(
+              t(locale, `تم التعرف على "${found.name}" المسجل بصيدليتك.`, `Recognized "${found.name}" in your inventory.`),
+              'info'
+            );
           } else {
             openNewProductModal(code.trim());
-            showToast('جاري البحث الذكي عن الباركود لتعبئة بيانات الدواء...', 'info');
+            showToast(
+              t(locale, 'جاري البحث عن الباركود لتعبئة البيانات...', 'Searching catalog for barcode...'),
+              'info'
+            );
           }
         }}
       />
 
-      {/* Add / Edit Product & Smart Medicine Entry Modal */}
-      {editingProduct && activePharmacy && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-product-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="ps-modal-panel bg-white w-full sm:max-w-lg rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[92vh] flex flex-col">
-            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between shrink-0">
-              <h3 id="edit-product-title" className="font-extrabold text-sm">
-                {recognizedExistingProduct
-                  ? t(locale, 'إضافة رصيد لصنف مسجل بالصيدلية', 'Add Stock to Existing Medicine')
-                  : editingProduct.id
-                    ? t(locale, 'تعديل بيانات الدواء', 'Edit Medicine')
-                    : t(locale, 'إضافة دواء / صنف جديد', 'Add New Medicine')}
-              </h3>
-              <button
-                type="button"
-                onClick={closeProductModal}
-                aria-label={t(locale, 'إغلاق', 'Close')}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
-            <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-4 overflow-y-auto">
-
-            {/* Unified Instant Medicine Search at the beginning of the medicine entry experience */}
+      {/* Add / Edit Medicine Modal */}
+      <Modal
+        isOpen={Boolean(editingProduct && activePharmacy)}
+        onClose={closeProductModal}
+        title={
+          recognizedExistingProduct
+            ? t(locale, 'إضافة رصيد لصنف مسجل', 'Add Stock to Existing Medicine')
+            : editingProduct?.id
+              ? t(locale, 'تعديل بيانات الدواء', 'Edit Medicine')
+              : t(locale, 'إضافة دواء جديد', 'Add New Medicine')
+        }
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="lg"
+        bodyClassName="p-5 space-y-5"
+      >
+        {editingProduct && activePharmacy && (
+          <>
             {(!editingProduct.id || recognizedExistingProduct) && (
               <SmartMedicineLookupBar
                 pharmacyId={activePharmacy.id}
@@ -870,47 +866,45 @@ export const InventoryPage: React.FC = () => {
               />
             )}
 
-            {/* SCENARIO B: Existing Medicine Recognized — Prevent Duplicate & Offer Existing Stock Workflow */}
+            {/* SCENARIO B: Existing Medicine Recognized */}
             {recognizedExistingProduct ? (
-              <form onSubmit={handleAddStockForExistingProduct} className="space-y-3.5 text-xs">
-                <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-extrabold text-emerald-950 text-sm">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span>هذا الدواء مسجل بالفعل في مخزن صيدليتك</span>
-                    </div>
+              <form onSubmit={handleAddStockForExistingProduct} className="space-y-5">
+                <div className="bg-success-soft/70 border border-success-border rounded-lg p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 font-semibold text-sm text-success">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t(locale, 'هذا الدواء مسجل بالفعل في صيدليتك', 'Already registered in your pharmacy')}</span>
                   </div>
 
-                  <div className="font-extrabold text-ps-navy text-sm">
+                  <div className="font-semibold text-[15px] text-ink-primary">
                     {recognizedExistingProduct.product.name}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700 font-bold ps-num">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary ps-num">
                     <span>
-                      سعر البيع المحفوظ:{' '}
-                      <strong className="text-emerald-900">
-                        {recognizedExistingProduct.product.defaultBoxSalePrice} ج.م
+                      {t(locale, 'سعر البيع المحفوظ:', 'Saved price:')}{' '}
+                      <strong className="font-semibold text-ink-primary">
+                        {formatMoney(recognizedExistingProduct.product.defaultBoxSalePrice, locale)}{' '}
+                        {currencyLabel}
                       </strong>
                     </span>
                     <span>•</span>
                     <span>
-                      الرصيد الحالي:{' '}
-                      <strong className="text-brand-800">
+                      {t(locale, 'الرصيد الحالي:', 'Current stock:')}{' '}
+                      <strong className="font-semibold text-primary">
                         {recognizedInspection
-                          ? formatStockArabic(
+                          ? formatStockForLocale(
                               recognizedExistingProduct.product,
-                              recognizedInspection.totalSellableBaseUnits
+                              recognizedInspection.totalSellableBaseUnits,
+                              locale
                             )
                           : '0'}
                       </strong>
                     </span>
                     {recognizedExistingProduct.product.barcode && (
-                      <>
-                        <span>•</span>
-                        <span className="ps-code">
-                          {recognizedExistingProduct.product.barcode}
-                        </span>
-                      </>
+                      <CopyBarcodeChip
+                        barcode={recognizedExistingProduct.product.barcode}
+                        className="bg-surface"
+                      />
                     )}
                   </div>
 
@@ -921,20 +915,20 @@ export const InventoryPage: React.FC = () => {
                           ?.cheapestOffer;
                       if (!bestOffer) return null;
                       return (
-                        <div className="text-[11px] bg-white border border-emerald-200 text-emerald-950 rounded-lg px-2.5 py-1.5 font-bold ps-num flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <Truck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <div className="pt-2 border-t border-success-border text-xs text-ink-primary ps-num flex items-center gap-1.5 flex-wrap">
+                          <Truck className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
                           <span>
-                            {t(locale, 'أفضل توريد سابق:', 'Best previous supply:')}{' '}
-                            <strong className="text-ps-navy">{bestOffer.supplierName}</strong> —{' '}
+                            {t(locale, 'أفضل توريد سابق:', 'Best prior supply:')}{' '}
+                            <strong>{bestOffer.supplierName}</strong> —{' '}
                             {t(locale, 'صافي', 'net')}{' '}
                             <strong>
                               {formatMoney(bestOffer.bestNetCostPerBox, locale)} {currencyShort}
                             </strong>{' '}
                             ({t(locale, 'ربح', 'profit')}{' '}
-                            <strong className="text-emerald-800">
+                            <span className="text-success font-medium">
                               {formatMoney(bestOffer.profitPerBox, locale)} {currencyShort}
-                            </strong>
-                            /{t(locale, 'علبة', 'box')})
+                            </span>
+                            )
                           </span>
                         </div>
                       );
@@ -945,15 +939,16 @@ export const InventoryPage: React.FC = () => {
                       recognizedExistingProduct.catalogRefPrice -
                         recognizedExistingProduct.product.defaultBoxSalePrice
                     ) >= 0.25 && (
-                      <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-950 rounded-lg px-2.5 py-1.5 font-bold ps-num">
-                        ملاحظة مرجعية: السعر الاسترشادي في الدليل (
-                        {recognizedExistingProduct.catalogRefPrice} ج.م) يختلف عن سعرك المحفوظ (
-                        {recognizedExistingProduct.product.defaultBoxSalePrice} ج.م) — لم يتم تغيير
-                        سعرك تلقائياً.
+                      <div className="text-xs bg-warning-soft border border-warning-border text-warning rounded-md px-3 py-2 ps-num">
+                        {t(
+                          locale,
+                          `السعر الاسترشادي في الدليل (${recognizedExistingProduct.catalogRefPrice} ج.م) يختلف عن سعرك المحفوظ (${recognizedExistingProduct.product.defaultBoxSalePrice} ج.م) — لم يتم تعديل سعرك تلقائياً.`,
+                          `Catalog ref price (${recognizedExistingProduct.catalogRefPrice} EGP) differs from your saved price (${recognizedExistingProduct.product.defaultBoxSalePrice} EGP) — your price was preserved.`
+                        )}
                       </div>
                     )}
 
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -962,10 +957,10 @@ export const InventoryPage: React.FC = () => {
                         setSuggestedCatalogPrice(recognizedExistingProduct.catalogRefPrice);
                         setEditingProduct({ ...prodToEdit });
                       }}
-                      className="px-1.5 py-1 text-xs ps-link"
+                      className="ps-link"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>تعديل بيانات الصنف المحفوظة</span>
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t(locale, 'تعديل بيانات الصنف', 'Edit medicine details')}</span>
                     </button>
 
                     <button
@@ -974,219 +969,209 @@ export const InventoryPage: React.FC = () => {
                         closeProductModal();
                         jumpToSection('purchases', 'purchases-new-invoice');
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-ps-navy font-extrabold inline-flex items-center gap-1 transition-colors"
+                      className="ps-link"
                     >
-                      <Truck className="w-3.5 h-3.5 text-brand-700" />
-                      <span>تسجيل في فاتورة مشتريات مورد</span>
+                      <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t(locale, 'تسجيل في فاتورة مشتريات', 'Record purchase invoice')}</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-brand-50/70 border border-brand-100 rounded-xl p-3.5 space-y-2.5">
-                  <div className="font-extrabold text-brand-950">
-                    إضافة كمية جديدة للمخزون (دون تكرار الصنف):
+                {/* Add Stock Fields */}
+                <div className="space-y-4">
+                  <h4 className="text-sm font-semibold text-ink-primary">
+                    {t(locale, 'إضافة كمية جديدة للمخزون', 'Add new stock quantity')}
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <NumericInput
+                      label={t(locale, 'عدد العلب المضافة', 'Boxes to add')}
+                      min={1}
+                      decimal={false}
+                      required
+                      suffix={t(locale, 'علبة', 'box')}
+                      value={addStockBoxes}
+                      onChange={(e) => setAddStockBoxes(e.target.value)}
+                    />
+                    <NumericInput
+                      label={t(locale, 'صافي تكلفة العلبة', 'Net box cost')}
+                      min={0}
+                      step="0.25"
+                      suffix={currencyShort}
+                      value={addStockNetCost}
+                      onChange={(e) => setAddStockNetCost(e.target.value)}
+                      placeholder={t(locale, 'اختياري', 'Optional')}
+                    />
+                    <DateField
+                      label={t(locale, 'تاريخ الصلاحية', 'Expiry date')}
+                      required
+                      value={addStockExpiry}
+                      onChange={(e) => setAddStockExpiry(e.target.value)}
+                    />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                        عدد العلب الحالية (المضافة)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={addStockBoxes}
-                        onChange={(e) => setAddStockBoxes(e.target.value)}
-                        className="ps-input bg-white min-h-[38px] py-1.5 font-black ps-num"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                        صافي تكلفة العلبة
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.25"
-                        value={addStockNetCost}
-                        onChange={(e) => setAddStockNetCost(e.target.value)}
-                        placeholder="اختياري"
-                        className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                        الصلاحية
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        dir="ltr"
-                        value={addStockExpiry}
-                        onChange={(e) => setAddStockExpiry(e.target.value)}
-                        className="ps-input bg-white min-h-[38px] py-1.5 px-2 font-bold ps-num text-center"
-                      />
-                    </div>
-                  </div>
+
                   {suppliers.length > 0 && (
-                    <div>
-                      <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                        {t(
-                          locale,
-                          'المورد / المخزن (اختياري — لمراجعة أسعار ومسحوبات المورد)',
-                          'Supplier (optional — for supplier price & supply tracking)'
-                        )}
-                      </label>
-                      <select
-                        value={addStockSupplierId}
-                        onChange={(e) => setAddStockSupplierId(e.target.value)}
-                        className="ps-select bg-white min-h-[38px] py-1.5 text-xs"
-                      >
-                        <option value="">
-                          {t(
-                            locale,
-                            'بدون تحديد مورد (رصيد رف عام)',
-                            'No supplier selected (general shelf stock)'
-                          )}
+                    <SelectField
+                      label={t(locale, 'المورد / المخزن (اختياري)', 'Supplier (optional)')}
+                      helperText={t(
+                        locale,
+                        'يساعدك على مراجعة مسحوبات وأسعار كل مورد لاحقاً',
+                        'Helps compare supply prices across suppliers later'
+                      )}
+                      value={addStockSupplierId}
+                      onChange={(e) => setAddStockSupplierId(e.target.value)}
+                    >
+                      <option value="">
+                        {t(locale, 'بدون تحديد مورد (رصيد عام)', 'No supplier (general stock)')}
+                      </option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
                         </option>
-                        {suppliers.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                      ))}
+                    </SelectField>
                   )}
                 </div>
 
-                <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
-                  <PackagePlus className="w-4 h-4 shrink-0" />
-                  <span>إضافة الرصيد للمخزون الحالي</span>
-                </button>
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                  <Button variant="secondary" onClick={closeProductModal}>
+                    {t(locale, 'إلغاء', 'Cancel')}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    icon={<PackagePlus className="w-4 h-4" />}
+                  >
+                    {t(locale, 'إضافة الرصيد للمخزون', 'Add Stock')}
+                  </Button>
+                </div>
               </form>
             ) : (
-              /* SCENARIO A (New Medicine) & Existing Medicine Edit Form — Preserving ALL 12 MVP Fields */
-              <form onSubmit={handleSaveProduct} className="space-y-4">
+              /* SCENARIO A / Edit Medicine Form — Workflow-Grouped preserving ALL 12 MVP Fields */
+              <form onSubmit={handleSaveProduct} className="space-y-6">
                 {catalogFilledNotice && (
-                  <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3 py-2 text-[11px] text-teal-950 space-y-0.5">
-                    <div className="font-extrabold flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-                      <span>تم تعبئة بيانات الدواء الأساسية من الدليل الدوائي الموثق</span>
+                  <div className="rounded-lg bg-info-soft border border-info-border px-3.5 py-2.5 text-xs text-info space-y-0.5">
+                    <div className="font-medium">
+                      {t(
+                        locale,
+                        'تمت تعبئة البيانات الأساسية من الدليل الدوائي الموثق.',
+                        'Core product fields populated from verified catalog.'
+                      )}
                     </div>
                     {!catalogFilledNotice.packageReliable && (
-                      <div className="text-amber-900 font-bold">
-                        يرجى مراجعة وتأكيد «عدد الشرائط في العلبة» و«عدد الأقراص في الشريط» لهذه
-                        العبوة.
+                      <div className="text-warning font-medium">
+                        {t(
+                          locale,
+                          'يرجى مراجعة عدد الشرائط في العلبة وعدد الأقراص في الشريط.',
+                          'Please verify strips per box and tablets per strip.'
+                        )}
                       </div>
                     )}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="sm:col-span-2">
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      اسم الدواء التجاري
-                    </label>
-                    <input
-                      type="text"
+                {/* Group 1: Medicine Identity */}
+                <fieldset className="space-y-3.5">
+                  <legend className="text-sm font-semibold text-ink-primary">
+                    {t(locale, 'هوية الدواء', 'Medicine identity')}
+                  </legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <TextField
+                      label={t(locale, 'اسم الدواء التجاري', 'Commercial medicine name')}
                       required
+                      containerClassName="sm:col-span-2"
                       value={editingProduct.name ?? ''}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('name');
                         setEditingProduct({ ...editingProduct, name: e.target.value });
                       }}
-                      placeholder="مثال: بنادول أدفانس - Panadol Advance"
-                      className="ps-input font-bold"
+                      placeholder={t(locale, 'مثال: بنادول أدفانس - Panadol Advance', 'e.g. Panadol Advance 500mg')}
                     />
-                  </div>
-
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      المادة الفعالة
-                    </label>
-                    <input
-                      type="text"
+                    <TextField
+                      label={t(locale, 'المادة الفعالة', 'Active ingredient')}
                       value={editingProduct.activeIngredient ?? ''}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('activeIngredient');
                         setEditingProduct({ ...editingProduct, activeIngredient: e.target.value });
                       }}
                       placeholder="Paracetamol 500mg"
-                      className="ps-input"
                     />
-                  </div>
-
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">رقم الباركود</label>
-                    <input
-                      type="text"
+                    <TextField
+                      label={t(locale, 'رقم الباركود', 'Barcode')}
                       dir="ltr"
+                      monospace
                       value={editingProduct.barcode ?? ''}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('barcode');
                         setEditingProduct({ ...editingProduct, barcode: e.target.value });
                       }}
                       placeholder="622xxxxxxxxxx"
-                      className="ps-input ps-code text-right"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      سعر بيع العلبة للجمهور (ج.م)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.25"
-                      min={0.5}
-                      required
-                      value={
-                        editingProduct.defaultBoxSalePrice !== undefined
-                          ? editingProduct.defaultBoxSalePrice
-                          : ''
+                      trailingAdornment={
+                        editingProduct.barcode?.trim() ? (
+                          <CopyBarcodeChip barcode={editingProduct.barcode.trim()} variant="icon" />
+                        ) : undefined
                       }
-                      onChange={(e) => {
-                        markFieldEditedByPharmacist('defaultBoxSalePrice');
-                        setEditingProduct({
-                          ...editingProduct,
-                          defaultBoxSalePrice:
-                            e.target.value === '' ? undefined : Number(e.target.value),
-                        });
-                      }}
-                      placeholder="أدخل سعر البيع"
-                      className="ps-input font-black ps-num"
                     />
-                    {/* Suggested Reference Selling Price — Clearly labeled as suggestion requiring pharmacist confirmation */}
-                    {suggestedCatalogPrice !== null &&
-                      suggestedCatalogPrice > 0 &&
-                      editingProduct.defaultBoxSalePrice !== suggestedCatalogPrice && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markFieldEditedByPharmacist('defaultBoxSalePrice');
-                            setEditingProduct({
-                              ...editingProduct,
-                              defaultBoxSalePrice: suggestedCatalogPrice,
-                            });
-                          }}
-                          className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold flex items-center justify-between gap-1.5 ps-num transition-colors"
-                        >
-                          <span>سعر مقترح بالدليل: {suggestedCatalogPrice} ج.م</span>
-                          <span className="inline-flex items-center gap-0.5 text-brand-800 underline">
-                            <Check className="w-3 h-3" />
-                            <span>اعتماد</span>
-                          </span>
-                        </button>
-                      )}
                   </div>
+                </fieldset>
 
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      حد إعادة الطلب (تنبيه النواقص)
-                    </label>
-                    <input
-                      type="number"
+                {/* Group 2: Pricing & Stock Policy */}
+                <fieldset className="space-y-3.5 pt-5 border-t border-border">
+                  <legend className="text-sm font-semibold text-ink-primary">
+                    {t(locale, 'التسعير وسياسة المخزون', 'Pricing & stock policy')}
+                  </legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+                    <div className="space-y-2">
+                      <NumericInput
+                        label={t(locale, 'سعر بيع العلبة للجمهور', 'Public box selling price')}
+                        required
+                        step="0.25"
+                        min={0.5}
+                        suffix={currencyLabel}
+                        value={
+                          editingProduct.defaultBoxSalePrice !== undefined
+                            ? editingProduct.defaultBoxSalePrice
+                            : ''
+                        }
+                        onChange={(e) => {
+                          markFieldEditedByPharmacist('defaultBoxSalePrice');
+                          setEditingProduct({
+                            ...editingProduct,
+                            defaultBoxSalePrice:
+                              e.target.value === '' ? undefined : Number(e.target.value),
+                          });
+                        }}
+                        placeholder="0.00"
+                      />
+                      {suggestedCatalogPrice !== null &&
+                        suggestedCatalogPrice > 0 &&
+                        editingProduct.defaultBoxSalePrice !== suggestedCatalogPrice && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markFieldEditedByPharmacist('defaultBoxSalePrice');
+                              setEditingProduct({
+                                ...editingProduct,
+                                defaultBoxSalePrice: suggestedCatalogPrice,
+                              });
+                            }}
+                            className="w-full px-3 py-1.5 rounded-md bg-warning-soft hover:bg-[#fef3c7] border border-warning-border text-warning text-xs font-medium flex items-center justify-between gap-2 ps-num transition-colors"
+                          >
+                            <span>
+                              {t(locale, `سعر استرشادي: ${suggestedCatalogPrice} ج.م`, `Suggested: ${suggestedCatalogPrice} EGP`)}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2">
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{t(locale, 'اعتماد', 'Apply')}</span>
+                            </span>
+                          </button>
+                        )}
+                    </div>
+
+                    <NumericInput
+                      label={t(locale, 'حد إعادة الطلب (تنبيه النواقص)', 'Reorder level (low-stock alert)')}
                       min={0}
+                      decimal={false}
+                      suffix={t(locale, 'علبة', 'boxes')}
                       value={editingProduct.reorderLevelBoxes ?? 3}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('reorderLevelBoxes');
@@ -1195,18 +1180,20 @@ export const InventoryPage: React.FC = () => {
                           reorderLevelBoxes: Number(e.target.value),
                         });
                       }}
-                      className="ps-input font-bold ps-num"
                     />
                   </div>
+                </fieldset>
 
-                  {/* Unit Fractioning Setup */}
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      عدد الشرائط في العلبة
-                    </label>
-                    <input
-                      type="number"
+                {/* Group 3: Packaging & Sales Configuration */}
+                <fieldset className="space-y-3.5 pt-5 border-t border-border">
+                  <legend className="text-sm font-semibold text-ink-primary">
+                    {t(locale, 'العبوة وإعدادات البيع بالتجزئة', 'Packaging & dispensing rules')}
+                  </legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <NumericInput
+                      label={t(locale, 'عدد الشرائط في العلبة', 'Strips per box')}
                       min={1}
+                      decimal={false}
                       value={editingProduct.stripsPerBox ?? 1}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('stripsPerBox');
@@ -1219,17 +1206,11 @@ export const InventoryPage: React.FC = () => {
                             : v > 1,
                         });
                       }}
-                      className="ps-input font-bold ps-num"
                     />
-                  </div>
-
-                  <div>
-                    <label className="block font-extrabold text-slate-700 mb-1">
-                      عدد الأقراص في الشريط
-                    </label>
-                    <input
-                      type="number"
+                    <NumericInput
+                      label={t(locale, 'عدد الأقراص في الشريط', 'Tablets per strip')}
                       min={1}
+                      decimal={false}
                       value={editingProduct.piecesPerStrip ?? 1}
                       onChange={(e) => {
                         markFieldEditedByPharmacist('piecesPerStrip');
@@ -1238,242 +1219,217 @@ export const InventoryPage: React.FC = () => {
                           piecesPerStrip: Math.max(1, Number(e.target.value || 1)),
                         });
                       }}
-                      className="ps-input font-bold ps-num"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1">
-                    <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
+                  <div className="divide-y divide-border border border-border rounded-lg bg-surface">
+                    <div className="px-3.5 py-3">
+                      <Switch
                         checked={Boolean(editingProduct.allowStripSale)}
-                        onChange={(e) => {
+                        onCheckedChange={(checked) => {
                           markFieldEditedByPharmacist('allowStripSale');
                           setEditingProduct({
                             ...editingProduct,
-                            allowStripSale: e.target.checked,
+                            allowStripSale: checked,
                           });
                         }}
-                        className="w-4 h-4 accent-brand-600"
+                        label={t(locale, 'السماح ببيع الشريط', 'Allow strip sales')}
+                        description={t(
+                          locale,
+                          'إتاحة خيار بيع شريط منفرد في نقطة البيع',
+                          'Enable selling individual strips in POS'
+                        )}
                       />
-                      <span>السماح ببيع الشريط</span>
-                    </label>
-                    <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
+                    </div>
+                    <div className="px-3.5 py-3">
+                      <Switch
                         checked={Boolean(editingProduct.allowPieceSale)}
-                        onChange={(e) => {
+                        onCheckedChange={(checked) => {
                           markFieldEditedByPharmacist('allowPieceSale');
                           setEditingProduct({
                             ...editingProduct,
-                            allowPieceSale: e.target.checked,
+                            allowPieceSale: checked,
                           });
                         }}
-                        className="w-4 h-4 accent-brand-600"
+                        label={t(locale, 'السماح ببيع القرص / القطعة', 'Allow tablet/unit sales')}
+                        description={t(
+                          locale,
+                          'إتاحة خيار بيع قرص أو وحدة واحدة في نقطة البيع',
+                          'Enable selling individual tablets or units in POS'
+                        )}
                       />
-                      <span>السماح ببيع القرص/القطعة</span>
-                    </label>
+                    </div>
                   </div>
+                </fieldset>
 
-                  {/* Optional Opening Stock on Creation */}
-                  {!editingProduct.id && (
-                    <div className="sm:col-span-2 bg-brand-50/70 border border-brand-100 rounded-xl p-3.5 space-y-2.5">
-                      <div className="font-extrabold text-brand-950">
-                        رصيد افتتاحي سريع على الرف (اختياري):
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                            عدد العلب الحالية
-                          </label>
-                          <input
-                            type="number"
+                {/* Group 4: Optional Initial Stock (Progressive Disclosure on creation) */}
+                {!editingProduct.id && (
+                  <div className="pt-5 border-t border-border space-y-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowOpeningStock((v) => !v)}
+                      aria-expanded={showOpeningStock}
+                      className="w-full flex items-center justify-between gap-2 text-start py-1 text-sm font-semibold text-ink-primary hover:text-primary transition-colors"
+                    >
+                      <span>
+                        {t(locale, 'رصيد افتتاحي على الرف (اختياري)', 'Optional initial stock')}
+                      </span>
+                      {showOpeningStock ? (
+                        <ChevronUp className="w-4 h-4 text-ink-muted shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-ink-muted shrink-0" />
+                      )}
+                    </button>
+
+                    {showOpeningStock && (
+                      <div className="space-y-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                          <NumericInput
+                            label={t(locale, 'عدد العلب الحالية', 'Current boxes')}
                             min={0}
+                            decimal={false}
                             value={openingBoxes}
                             onChange={(e) => {
                               markFieldEditedByPharmacist('openingBoxes');
                               setOpeningBoxes(e.target.value);
                             }}
-                            className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
                           />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                            صافي تكلفة العلبة
-                          </label>
-                          <input
-                            type="number"
+                          <NumericInput
+                            label={t(locale, 'صافي تكلفة العلبة', 'Net box cost')}
                             min={0}
                             step="0.25"
+                            suffix={currencyShort}
                             value={openingNetCost}
                             onChange={(e) => {
                               markFieldEditedByPharmacist('openingNetCost');
                               setOpeningNetCost(e.target.value);
                             }}
-                            placeholder="تكلفة الشراء"
-                            className="ps-input bg-white min-h-[38px] py-1.5 font-bold ps-num"
+                            placeholder={t(locale, 'تكلفة الشراء', 'Cost')}
                           />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                            الصلاحية
-                          </label>
-                          <input
-                            type="date"
-                            dir="ltr"
+                          <DateField
+                            label={t(locale, 'تاريخ الصلاحية', 'Expiry date')}
                             value={openingExpiry}
                             onChange={(e) => {
                               markFieldEditedByPharmacist('openingExpiry');
                               setOpeningExpiry(e.target.value);
                             }}
-                            className="ps-input bg-white min-h-[38px] py-1.5 px-2 font-bold ps-num text-center"
                           />
                         </div>
-                      </div>
-                      {suppliers.length > 0 && (
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                            {t(
+
+                        {suppliers.length > 0 && (
+                          <SelectField
+                            label={t(locale, 'المورد / المخزن (اختياري)', 'Supplier (optional)')}
+                            helperText={t(
                               locale,
-                              'المورد / المخزن (اختياري — لمراجعة أسعار ومسحوبات المورد)',
-                              'Supplier (optional — for supplier price & supply tracking)'
+                              'لتتبع المسحوبات ومقارنة أسعار الموردين لنفس الصنف',
+                              'Tracks which supplier supplied this opening batch'
                             )}
-                          </label>
-                          <select
                             value={openingSupplierId}
                             onChange={(e) => setOpeningSupplierId(e.target.value)}
-                            className="ps-select bg-white min-h-[38px] py-1.5 text-xs"
                           >
                             <option value="">
-                              {t(
-                                locale,
-                                'بدون تحديد مورد (رصيد رف عام)',
-                                'No supplier selected (general shelf stock)'
-                              )}
+                              {t(locale, 'بدون تحديد مورد (رصيد عام)', 'No supplier (general stock)')}
                             </option>
                             {suppliers.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.name}
                               </option>
                             ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                          </SelectField>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                <button type="submit" className="ps-btn-primary w-full py-3.5 font-extrabold">
-                  {t(locale, 'حفظ الصنف', 'Save Medicine')}
-                </button>
+                <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
+                  <Button variant="secondary" onClick={closeProductModal}>
+                    {t(locale, 'إلغاء', 'Cancel')}
+                  </Button>
+                  <Button type="submit" variant="primary">
+                    {t(locale, 'حفظ الصنف', 'Save Medicine')}
+                  </Button>
+                </div>
               </form>
             )}
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
 
-      {/* In-Modal Camera Scanner for Direct Barcode Lookup inside Medicine Form */}
+      {/* In-Modal Camera Scanner */}
       <CameraScannerModal
         isOpen={modalScannerOpen}
         onClose={() => setModalScannerOpen(false)}
-        title="مسح باركود العلبة لتعبئة بيانات الدواء"
+        title={t(locale, 'مسح باركود العلبة لتعبئة البيانات', 'Scan box barcode to auto-fill')}
         onDetected={(code) => {
           setInitialLookupSeed(code.trim());
         }}
       />
 
-      {/* Quick Stocktaking (الجرد الفعلي والتسويات) Modal */}
-      {adjustTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="stocktake-modal-title"
-          className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={handleConfirmAdjustment}
-            className="ps-modal-panel bg-white w-full sm:max-w-sm rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border"
-          >
-            <div className="bg-ps-dark text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 id="stocktake-modal-title" className="font-extrabold text-sm truncate">
-                {t(locale, 'جرد وتسوية:', 'Stocktake:')} {adjustTarget.product.name}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAdjustTarget(null)}
-                aria-label={t(locale, 'إغلاق', 'Close')}
-                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="h-1 bg-brand-600 w-full" aria-hidden="true" />
-            <div className="p-5 safe-sheet-bottom sm:pb-5 space-y-3.5">
-
-            <div className="text-xs text-slate-600 bg-ps-recessed border border-ps-border rounded-xl p-2.5 ps-num">
-              تشغيلة{' '}
-              <span className="ps-code font-bold text-ps-navy">
-                {adjustTarget.batch.batchNumber}
-              </span>{' '}
-              • الرصيد المسجل:{' '}
-              <strong className="text-brand-800">
-                {formatStockArabic(adjustTarget.product, adjustTarget.batch.quantityBaseUnits)}
-              </strong>
+      {/* Quick Stocktaking Modal */}
+      <Modal
+        isOpen={Boolean(adjustTarget)}
+        onClose={() => setAdjustTarget(null)}
+        title={adjustTarget ? `${t(locale, 'جرد وتسوية:', 'Stocktake:')} ${adjustTarget.product.name}` : ''}
+        closeLabel={t(locale, 'إغلاق', 'Close')}
+        size="sm"
+      >
+        {adjustTarget && (
+          <form onSubmit={handleConfirmAdjustment} className="space-y-4">
+            <div className="text-xs text-ink-secondary ps-well px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap ps-num">
+              <span className="ps-stamp bg-surface">LOT {adjustTarget.batch.batchNumber}</span>
+              <span>
+                {t(locale, 'المسجل:', 'Recorded:')}{' '}
+                <strong className="font-semibold text-primary">
+                  {formatStockArabic(adjustTarget.product, adjustTarget.batch.quantityBaseUnits)}
+                </strong>
+              </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className={adjustTarget.product.stripsPerBox > 1 ? '' : 'col-span-2'}>
-                <label className="block font-extrabold text-slate-700 mb-1">
-                  العلب الفعلية على الرف
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={adjBoxes}
-                  onChange={(e) => setAdjBoxes(e.target.value)}
-                  className="ps-input font-black text-base text-center ps-num"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-3">
+              <NumericInput
+                label={t(locale, 'العلب الفعلية', 'Actual boxes')}
+                min={0}
+                decimal={false}
+                align="center"
+                containerClassName={adjustTarget.product.stripsPerBox > 1 ? '' : 'col-span-2'}
+                value={adjBoxes}
+                onChange={(e) => setAdjBoxes(e.target.value)}
+              />
               {adjustTarget.product.stripsPerBox > 1 && (
-                <div>
-                  <label className="block font-extrabold text-slate-700 mb-1">
-                    شرائط مفردة إضافية
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={adjustTarget.product.stripsPerBox - 1}
-                    value={adjStrips}
-                    onChange={(e) => setAdjStrips(e.target.value)}
-                    className="ps-input font-black text-base text-center ps-num"
-                  />
-                </div>
+                <NumericInput
+                  label={t(locale, 'شرائط مفردة', 'Loose strips')}
+                  min={0}
+                  decimal={false}
+                  align="center"
+                  max={adjustTarget.product.stripsPerBox - 1}
+                  value={adjStrips}
+                  onChange={(e) => setAdjStrips(e.target.value)}
+                />
               )}
             </div>
 
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                سبب التسوية
-              </label>
-              <select
-                value={adjReason}
-                onChange={(e) => setAdjReason(e.target.value as AdjustmentReason)}
-                className="ps-select text-xs"
-              >
-                <option value="STOCKTAKE">مطابقة جرد فعلي (عجز / زيادة)</option>
-                <option value="DAMAGED">تالف / كسر عبوة</option>
-                <option value="EXPIRED_WRITE_OFF">عزل وتجنيب منتهي الصلاحية</option>
-              </select>
-            </div>
+            <SelectField
+              label={t(locale, 'سبب التسوية', 'Adjustment reason')}
+              value={adjReason}
+              onChange={(e) => setAdjReason(e.target.value as AdjustmentReason)}
+            >
+              <option value="STOCKTAKE">{t(locale, 'مطابقة جرد فعلي', 'Physical stocktake')}</option>
+              <option value="DAMAGED">{t(locale, 'تالف / كسر عبوة', 'Damaged')}</option>
+              <option value="EXPIRED_WRITE_OFF">{t(locale, 'عزل منتهي الصلاحية', 'Expired write-off')}</option>
+            </SelectField>
 
-            <button type="submit" className="ps-btn-primary w-full py-3 font-extrabold">
-              {t(locale, 'اعتماد الجرد الفعلي', 'Save Stocktake')}
-            </button>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setAdjustTarget(null)}>
+                {t(locale, 'إلغاء', 'Cancel')}
+              </Button>
+              <Button type="submit" variant="primary">
+                {t(locale, 'اعتماد الجرد', 'Save Stocktake')}
+              </Button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 };
