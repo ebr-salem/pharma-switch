@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T19:52:30Z",
+  "title": "Design System: PharmaSwitch",
+  "extensions": {
+    "colorMeta": {
+      "primary-pine": {
+        "role": "primary",
+        "displayName": "Deep Apothecary Pine",
+        "canonical": "#115e59",
+        "tonalRamp": ["#062220", "#09312e", "#0c3f3b", "#0f4f4a", "#115e59", "#2d7a72", "#8ab9b3", "#eef6f5"]
+      },
+      "secondary-charcoal": {
+        "role": "secondary",
+        "displayName": "Slate Charcoal",
+        "canonical": "#2c3a40",
+        "tonalRamp": ["#182024", "#222c31", "#2c3a40", "#4c585e", "#6b757a", "#9aa2a6", "#cfd3d5", "#efede7"]
+      },
+      "accent-ochre": {
+        "role": "accent",
+        "displayName": "Warm Ochre",
+        "canonical": "#b45309",
+        "tonalRamp": ["#451a03", "#78350f", "#9a4a0a", "#b45309", "#d97706", "#f59e0b", "#fde68a", "#fffbeb"]
+      },
+      "ground-limestone": {
+        "role": "neutral",
+        "displayName": "Warm Limestone Ground",
+        "canonical": "#f6f5f0",
+        "tonalRamp": ["#182024", "#4c585e", "#6b757a", "#a3a098", "#c9c5ba", "#e2dfd7", "#efede7", "#f6f5f0"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Total", "purpose": "Active POS invoice net total only." },
+      "page-title": { "displayName": "Page Title", "purpose": "Primary workspace headings." },
+      "section-title": { "displayName": "Section Title", "purpose": "Plain section and modal titles." },
+      "item-title": { "displayName": "Item Title", "purpose": "Medicine trade names and supplier rows." },
+      "body": { "displayName": "Body / Controls", "purpose": "Inputs, buttons, prose, and ledger rows." },
+      "label": { "displayName": "Label", "purpose": "Persistent form field labels." },
+      "caption": { "displayName": "Caption", "purpose": "Minimum 12px metadata, helper, and error copy." },
+      "stamp": { "displayName": "Mono Stamp", "purpose": "LTR-isolated LOT, EXP, barcodes, receipts, and keycaps." }
+    },
+    "shadows": [
+      { "name": "ps-card", "value": "0 1px 2px rgba(24, 32, 36, 0.04)", "purpose": "Subtle grounding on standalone surfaces." },
+      { "name": "ps-elevated", "value": "0 8px 24px -6px rgba(24, 32, 36, 0.10), 0 2px 6px -2px rgba(24, 32, 36, 0.05)", "purpose": "Sticky POS invoice, dropdowns, floating checkout strip." },
+      { "name": "ps-modal", "value": "0 20px 44px -12px rgba(24, 32, 36, 0.22), 0 4px 12px -2px rgba(24, 32, 36, 0.08)", "purpose": "Centered dialogs and mobile bottom sheets." }
+    ],
+    "motion": [
+      { "name": "ease-ui", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Crisp 150-200ms state and sheet transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single dominant action per workflow context.",
+      "html": "<button class=\"ds-btn-primary\">تحصيل نقدي</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid transparent; background:#115e59; color:#ffffff; font-size:14px; font-weight:500; cursor:pointer; } .ds-btn-primary:hover { background:#0f4f4a; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Supporting neutral action.",
+      "html": "<button class=\"ds-btn-secondary\">مراجعة</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:8px 14px; border-radius:8px; border:1px solid #c9c5ba; background:#ffffff; color:#182024; font-size:14px; font-weight:500; cursor:pointer; } .ds-btn-secondary:hover { background:#efede7; }"
+    },
+    {
+      "name": "Form Input",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "Standard 44px labeled input control.",
+      "html": "<input class=\"ds-input\" placeholder=\"Paracetamol 500mg\" />",
+      "css": ".ds-input { width:100%; min-height:44px; padding:8px 14px; border-radius:8px; border:1px solid #c9c5ba; background:#ffffff; color:#182024; font-size:14px; } .ds-input:focus { outline:none; border-color:#115e59; box-shadow:0 0 0 3px rgba(17,94,89,0.2); }"
+    },
+    {
+      "name": "Mono Stamp Chip",
+      "kind": "chip",
+      "refersTo": "stamp-chip",
+      "description": "LTR-isolated tabular stamp for LOT, EXP, barcodes, and receipt codes.",
+      "html": "<span class=\"ds-stamp\">LOT PN-2409</span>",
+      "css": ".ds-stamp { direction:ltr; unicode-bidi:isolate; display:inline-flex; align-items:center; padding:2px 6px; border-radius:4px; background:#efede7; border:1px solid #e2dfd7; color:#4c585e; font-family:monospace; font-size:12px; font-weight:500; font-variant-numeric:tabular-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Warm Limestone Dispensary",
+    "overview": "PharmaSwitch is designed as a calm, practical operational tool inspired by a modern Cairo apothecary counter and a ruled dispensary ledger.",
+    "keyCharacteristics": [
+      "Warm limestone ground (#f6f5f0) with pure white operational planes (#ffffff) and 1px warm-stone hairline rules (#e2dfd7).",
+      "Single unified 60px light top navigation bar (52px top + 60px bottom bar on mobile) with a restrained 2px Deep Apothecary Pine active indicator.",
+      "Unified bilingual typography (Readex Pro) with a strict 12px minimum floor and tabular JetBrains Mono LTR-isolated stamps.",
+      "Consistent shared component anatomy across Button, TextField, NumericInput, SearchInput, SelectField, DateField, TextareaField, Switch, Checkbox, Badge, Modal, SectionHeader, SegmentedTabs, and EmptyState."
+    ],
+    "rules": [
+      { "name": "The One Primary Rule", "body": "Deep Apothecary Pine (#115e59) is reserved strictly for the single primary action per context, active navigation/tab indicator, active unit pill, and focus state — never sprayed as decorative header bars or card backgrounds.", "section": "colors" },
+      { "name": "The Ruled Plane Rule", "body": "Related operational items sit as hairline-divided rows inside one flat bordered white surface — never nested cards inside cards.", "section": "colors" }
+    ],
+    "dos": [
+      "Do use logical CSS utilities (start, end, ps, pe, ms, me, text-start, text-end, border-s) for complete Arabic RTL / English LTR parity.",
+      "Do isolate mixed-direction tokens (LOT, EXP, barcodes, receipt codes, ISO dates, %) with LTR isolation and tabular numerals.",
+      "Do enforce a 12px (text-xs) minimum font size and persistent visible labels above every form control."
+    ],
+    "donts": [
+      "Don't place dark navy headers or colored accent stripes (h-1 bg-*, border-l-4) on cards, panels, or modals.",
+      "Don't nest rounded bordered cards inside other rounded bordered cards or build grids of identical icon-tile KPI cards.",
+      "Don't use font-black / font-extrabold everywhere — reserve 700 for totals and 600 for headings/titles."
+    ]
+  }
+}

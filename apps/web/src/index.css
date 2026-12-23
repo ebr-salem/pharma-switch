@@ -3,34 +3,98 @@
 @tailwind utilities;
 
 :root {
-  --ps-teal: #0d9488;
-  --ps-teal-hover: #0f766e;
-  --ps-teal-deep: #115e59;
-  --ps-teal-tint: #f0fdfa;
-  --ps-teal-mint: #ccfbf1;
-  --ps-navy: #0f172a;
-  --ps-navy-deep: #0b1120;
-  --ps-ground: #eef2f6;
-  --ps-surface: #ffffff;
-  --ps-recessed: #f6f8fa;
-  --ps-border: #cfd8e3;
-  --ps-border-strong: #b8c4d4;
-  --ps-muted: #526277;
-  --ps-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Core Brand & Accent */
+  --color-primary: #115e59;
+  --color-primary-rgb: 17 94 89;
+  --color-primary-hover: #0f4f4a;
+  --color-primary-hover-rgb: 15 79 74;
+  --color-primary-active: #0c3f3b;
+  --color-primary-active-rgb: 12 63 59;
+  --color-primary-soft: #eef6f5;
+  --color-primary-soft-rgb: 238 246 245;
+  --color-primary-border: #b7d5d2;
+  --color-primary-border-rgb: 183 213 210;
+  --color-secondary: #2c3a40;
+  --color-secondary-rgb: 44 58 64;
+  --color-accent: #b45309;
+  --color-accent-rgb: 180 83 9;
+
+  /* Neutral Warm Limestone Scale */
+  --color-bg: #f6f5f0;
+  --color-bg-rgb: 246 245 240;
+  --color-surface: #ffffff;
+  --color-surface-rgb: 255 255 255;
+  --color-surface-elevated: #ffffff;
+  --color-surface-subtle: #efede7;
+  --color-surface-subtle-rgb: 239 237 231;
+
+  /* Typography Ink */
+  --color-text-primary: #182024;
+  --color-text-primary-rgb: 24 32 36;
+  --color-text-secondary: #4c585e;
+  --color-text-secondary-rgb: 76 88 94;
+  --color-text-muted: #6b757a;
+  --color-text-muted-rgb: 107 117 122;
+
+  /* Rules & Borders */
+  --color-border: #e2dfd7;
+  --color-border-rgb: 226 223 215;
+  --color-border-strong: #c9c5ba;
+  --color-border-strong-rgb: 201 197 186;
+  --color-focus: #115e59;
+  --color-focus-ring: rgba(17, 94, 89, 0.22);
+
+  /* Operational Semantic Colors */
+  --color-success: #166534;
+  --color-success-rgb: 22 101 52;
+  --color-success-soft: #f0fdf4;
+  --color-success-soft-rgb: 240 253 244;
+  --color-success-border: #bbf7d0;
+  --color-success-border-rgb: 187 247 208;
+  --color-warning: #9a4a0a;
+  --color-warning-rgb: 154 74 10;
+  --color-warning-soft: #fffbeb;
+  --color-warning-soft-rgb: 255 251 235;
+  --color-warning-border: #fde68a;
+  --color-warning-border-rgb: 253 230 138;
+  --color-error: #b91c1c;
+  --color-error-rgb: 185 28 28;
+  --color-error-soft: #fef2f2;
+  --color-error-soft-rgb: 254 242 242;
+  --color-error-border: #fecaca;
+  --color-error-border-rgb: 254 202 202;
+  --color-info: #1e4e79;
+  --color-info-rgb: 30 78 121;
+  --color-info-soft: #f0f7fc;
+  --color-info-soft-rgb: 240 247 252;
+  --color-info-border: #bfd9ed;
+  --color-info-border-rgb: 191 217 237;
+
+  /* Elevation & Motion */
+  --shadow-subtle: 0 1px 2px rgba(24, 32, 36, 0.04);
+  --shadow-elevated: 0 8px 24px -6px rgba(24, 32, 36, 0.10), 0 2px 6px -2px rgba(24, 32, 36, 0.05);
+  --shadow-modal: 0 20px 44px -12px rgba(24, 32, 36, 0.22), 0 4px 12px -2px rgba(24, 32, 36, 0.08);
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
   html {
-    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    font-family: 'Readex Pro', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-tap-highlight-color: transparent;
-    background-color: var(--ps-ground);
-    color: var(--ps-navy);
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
     text-rendering: optimizeLegibility;
+    caret-color: var(--color-primary);
   }
 
   html,
   body {
     overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: var(--color-primary-soft);
+    color: var(--color-primary);
   }
 
   input[type='number']::-webkit-inner-spin-button,
@@ -45,49 +109,55 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--ps-teal);
+    outline: 2px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  /* Subtle themed scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
   }
 }
 
 @layer components {
-  /* Coated-board white structural module */
+  /* Primary flat operational surface */
   .ps-card {
-    @apply bg-white border border-ps-border rounded-xl shadow-ps-card;
+    @apply bg-surface border border-border rounded-[10px];
   }
 
-  /* Recessed carton-flap well */
+  /* Recessed subtle well */
   .ps-well {
-    @apply bg-ps-recessed border border-ps-border rounded-lg;
+    @apply bg-subtle border border-border rounded-lg;
   }
 
-  /* Standardized high-contrast form controls */
+  /* Standardized 44px form control */
   .ps-input {
-    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-lg bg-ps-recessed border border-ps-strong text-ps-navy text-sm font-semibold placeholder:text-slate-400 placeholder:font-normal transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+    @apply w-full px-3.5 py-2 min-h-[44px] rounded-lg bg-surface border border-border-strong text-ink-primary text-sm font-normal placeholder:text-ink-muted transition-colors duration-150 hover:border-ink-muted/60 focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/20 disabled:bg-subtle disabled:text-ink-muted disabled:cursor-not-allowed;
   }
 
   .ps-select {
-    @apply w-full px-3.5 py-2.5 min-h-[44px] rounded-lg bg-ps-recessed border border-ps-strong text-ps-navy text-sm font-bold transition-colors duration-150 focus:bg-white focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20;
+    @apply w-full px-3.5 py-2 min-h-[44px] rounded-lg bg-surface border border-border-strong text-ink-primary text-sm font-medium transition-colors duration-150 hover:border-ink-muted/60 focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/20 disabled:bg-subtle disabled:text-ink-muted disabled:cursor-not-allowed;
   }
 
-  /* Primary Teal Dosage-Band Action */
+  /* Primary Pine Action */
   .ps-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover active:bg-primary-active text-white font-medium text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
   /* Secondary Neutral Action */
   .ps-btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-lg bg-white hover:bg-ps-recessed active:bg-slate-100 text-ps-navy border border-ps-strong font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2 rounded-lg bg-surface hover:bg-subtle active:bg-[#e7e4dc] text-ink-primary border border-border-strong font-medium text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
-  /* Solid Deep Navy Masthead Action */
+  /* Charcoal Secondary Solid Action (reserved for scan/alternate emphasis) */
   .ps-btn-navy {
-    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-ps-dark hover:bg-ps-navy text-white font-bold text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-secondary hover:bg-ink-primary text-white font-medium text-sm transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none;
   }
 
-  /* Inline Clickable Action Link (clear underline signifier) */
+  /* Inline Action Link */
   .ps-link {
-    @apply inline-flex items-center gap-1 font-extrabold text-brand-700 hover:text-brand-900 underline underline-offset-4 decoration-brand-600/60 hover:decoration-brand-800 transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center gap-1 font-medium text-primary hover:text-primary-active underline underline-offset-4 decoration-primary/40 hover:decoration-primary transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none;
   }
 
   /* Tabular numerals & BiDi-safe code primitives */
@@ -98,25 +168,25 @@
   .ps-code {
     direction: ltr;
     unicode-bidi: isolate;
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Signature Move: Stamped Lot / Expiry / Barcode Carton Flap Chip */
+  /* Monospace LTR Stamp Chip (LOT, EXP, barcode, receipt #, keycaps) */
   .ps-stamp {
     direction: ltr;
     unicode-bidi: isolate;
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
-    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-ps-recessed border border-ps-border text-[11px] font-semibold text-ps-navy leading-tight;
+    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-subtle border border-border text-xs font-medium text-ink-secondary leading-tight;
   }
 
   .ps-stamp-dark {
     direction: ltr;
     unicode-bidi: isolate;
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
-    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 leading-tight;
+    @apply inline-flex items-center px-1.5 py-0.5 rounded bg-subtle border border-border-strong text-xs font-medium text-ink-primary leading-tight;
   }
 }
 
@@ -139,7 +209,7 @@
 @keyframes psSheetIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -157,31 +227,21 @@
 }
 
 .ps-modal-backdrop {
-  animation: psBackdropIn 180ms var(--ps-ease-out) both;
+  animation: psBackdropIn 160ms var(--ease-ui) both;
 }
 
 .ps-modal-panel {
-  animation: psSheetIn 220ms var(--ps-ease-out) both;
+  animation: psSheetIn 200ms var(--ease-ui) both;
 }
 
 @keyframes psJumpHighlightOverlay {
   0% {
-    background-color: rgb(16 185 129 / 0.34);
-    box-shadow:
-      inset 0 0 0 2px rgb(16 185 129 / 0.72),
-      0 0 0 4px rgb(16 185 129 / 0.2);
-  }
-  30% {
-    background-color: rgb(16 185 129 / 0.24);
-    box-shadow:
-      inset 0 0 0 2px rgb(16 185 129 / 0.52),
-      0 0 0 3px rgb(16 185 129 / 0.12);
+    background-color: rgb(17 94 89 / 0.16);
+    box-shadow: inset 0 0 0 2px rgb(17 94 89 / 0.55);
   }
   100% {
-    background-color: rgb(16 185 129 / 0);
-    box-shadow:
-      inset 0 0 0 2px rgb(16 185 129 / 0),
-      0 0 0 4px rgb(16 185 129 / 0);
+    background-color: rgb(17 94 89 / 0);
+    box-shadow: inset 0 0 0 2px rgb(17 94 89 / 0);
   }
 }
 
@@ -196,7 +256,7 @@
   border-radius: inherit;
   pointer-events: none;
   z-index: 25;
-  animation: psJumpHighlightOverlay 2000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: psJumpHighlightOverlay 1600ms var(--ease-ui) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -212,8 +272,8 @@
     transform: none !important;
   }
   .ps-jump-highlight::after {
-    background-color: rgb(16 185 129 / 0.16);
-    box-shadow: inset 0 0 0 2px rgb(16 185 129 / 0.65);
+    background-color: rgb(17 94 89 / 0.10);
+    box-shadow: inset 0 0 0 2px rgb(17 94 89 / 0.45);
     animation: none !important;
   }
 }
