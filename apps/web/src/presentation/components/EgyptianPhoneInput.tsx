@@ -119,19 +119,18 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
   };
 
   return (
-    <div className={`space-y-1 ${className}`}>
+    <div className={`space-y-1.5 ${className}`}>
       <div
         dir="ltr"
-        className={`flex items-stretch rounded-lg border bg-white overflow-hidden transition-colors focus-within:ring-2 ${
+        className={`flex items-stretch min-h-[44px] rounded-lg border bg-surface overflow-hidden transition-colors focus-within:ring-[3px] ${
           showError || showRequiredError
-            ? 'border-red-400 focus-within:border-red-500 focus-within:ring-red-100'
+            ? 'border-danger focus-within:border-danger focus-within:ring-danger/15'
             : validation.valid
-              ? 'border-emerald-500 focus-within:border-emerald-600 focus-within:ring-emerald-100'
-              : 'border-ps-strong focus-within:border-brand-600 focus-within:ring-brand-600/20'
+              ? 'border-success focus-within:border-success focus-within:ring-success/15'
+              : 'border-border-strong hover:border-ink-muted/70 focus-within:border-primary focus-within:ring-primary/20'
         }`}
       >
-        {/* Fixed +20 Egyptian Country Prefix */}
-        <span className="inline-flex items-center px-2.5 bg-ps-recessed border-r border-ps-border text-xs font-black text-ps-navy select-none ps-num shrink-0">
+        <span className="inline-flex items-center px-3 bg-subtle border-r border-border text-xs font-medium text-ink-secondary select-none ps-code shrink-0">
           +20
         </span>
 
@@ -141,27 +140,27 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
           inputMode="numeric"
           dir="ltr"
           required={required}
-          maxLength={20} // Allows typing/pasting 10..., 010..., 02010..., 002010..., or +20 10...; normalized & capped strictly to 10 digits
+          maxLength={20}
           pattern="(\+?20|00?20)?0?1[0125][0-9]{8}"
           value={draft}
           onChange={handleChange}
           onBlur={handleBlur}
           placeholder={placeholder}
-          className={`flex-1 min-w-0 px-2.5 py-2 min-h-[42px] text-sm font-bold text-ps-navy bg-transparent focus:outline-none ps-num tracking-wide ${inputClassName}`}
+          aria-invalid={showError || showRequiredError || undefined}
+          className={`flex-1 min-w-0 px-3 py-2 text-sm font-medium text-ink-primary bg-transparent placeholder:text-ink-muted placeholder:font-normal focus:outline-none ps-code ${inputClassName}`}
         />
 
-        {/* Compact live digit counter & valid checkmark */}
         <span
-          className={`inline-flex items-center gap-1 px-2 text-[10px] font-extrabold ps-num shrink-0 ${
+          className={`inline-flex items-center gap-1 px-2.5 text-xs font-medium ps-num shrink-0 ${
             validation.valid
-              ? 'text-emerald-700'
+              ? 'text-success'
               : showError
-                ? 'text-red-600'
-                : 'text-slate-400'
+                ? 'text-danger'
+                : 'text-ink-muted'
           }`}
         >
           {validation.valid ? (
-            <CheckCircle2 className="w-3.5 h-3.5" />
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
           ) : (
             <span>{national10.length}/10</span>
           )}
@@ -169,8 +168,8 @@ export const EgyptianPhoneInput: React.FC<EgyptianPhoneInputProps> = ({
       </div>
 
       {(showError || showRequiredError) && (
-        <p className="text-[11px] font-bold text-red-700 flex items-center gap-1 leading-snug">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        <p role="alert" className="text-xs font-medium text-danger flex items-center gap-1.5 leading-snug">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{locale === 'en' ? validation.errorEn : validation.errorAr}</span>
         </p>
       )}

@@ -10,8 +10,8 @@ export interface ActionTooltipProps {
 }
 
 /**
- * Viewport-clamped Deep Navy tooltip rendered in a portal so it never clips
- * inside overflow-hidden cards, scroll containers, or narrow 320px viewports.
+ * Viewport-clamped charcoal tooltip rendered in a portal so it never clips
+ * inside overflow-hidden panels, scroll containers, or narrow 320px viewports.
  */
 export const ActionTooltip: React.FC<ActionTooltipProps> = ({
   label,
@@ -93,7 +93,7 @@ export const ActionTooltip: React.FC<ActionTooltipProps> = ({
             role="tooltip"
             data-ps-tooltip-visible="true"
             style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
-            className="fixed z-[90] pointer-events-none px-2.5 py-1 rounded-md bg-ps-dark text-white text-[11px] font-bold leading-snug border border-slate-700 shadow-ps-elevated whitespace-nowrap max-w-[calc(100vw-16px)] truncate"
+            className="fixed z-[90] pointer-events-none px-2.5 py-1 rounded-md bg-ink-primary text-white text-xs font-medium leading-snug shadow-ps-elevated whitespace-nowrap max-w-[calc(100vw-16px)] truncate"
           >
             {label}
           </div>,
@@ -121,17 +121,17 @@ export interface IconActionButtonProps {
 
 const ICON_VARIANT_CLASSES: Record<IconActionVariant, string> = {
   default:
-    'bg-white hover:bg-brand-50 hover:border-brand-300 hover:text-brand-800 border border-ps-border text-ps-navy',
+    'bg-surface hover:bg-subtle border border-border text-ink-secondary hover:text-ink-primary',
   brand:
-    'bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand-800',
+    'bg-primary-soft hover:bg-[#dfeeec] border border-primary-border text-primary',
   danger:
-    'bg-white hover:bg-red-50 hover:border-red-300 border border-ps-border text-red-700',
+    'bg-surface hover:bg-danger-soft hover:border-danger-border border border-border text-danger',
   dark:
-    'bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100',
+    'bg-secondary hover:bg-ink-primary border border-transparent text-white',
 };
 
 /**
- * Standardized 36x36 icon action button with accessible aria-label and styled hover/focus tooltip.
+ * Standardized 36x36 icon action button with accessible aria-label and hover/focus tooltip.
  */
 export const IconActionButton: React.FC<IconActionButtonProps> = ({
   label,
@@ -182,15 +182,15 @@ export interface RowOverflowMenuProps {
 }
 
 const MENU_TONE_CLASSES: Record<NonNullable<OverflowMenuItem['tone']>, string> = {
-  default: 'text-ps-navy hover:bg-ps-recessed',
-  success: 'text-emerald-800 hover:bg-emerald-50',
-  warning: 'text-amber-900 hover:bg-amber-50',
-  danger: 'text-red-700 hover:bg-red-50',
+  default: 'text-ink-primary hover:bg-subtle',
+  success: 'text-success hover:bg-success-soft',
+  warning: 'text-warning hover:bg-warning-soft',
+  danger: 'text-danger hover:bg-danger-soft',
 };
 
 /**
- * Clean `...` overflow dropdown menu rendered in a portal so row menus never clip
- * inside bordered lists or overflow-hidden cards in either RTL or LTR.
+ * Clean overflow dropdown menu rendered in a portal so row menus never clip
+ * inside bordered lists or overflow-hidden panels in either RTL or LTR.
  */
 export const RowOverflowMenu: React.FC<RowOverflowMenuProps> = ({
   buttonLabel,
@@ -279,7 +279,7 @@ export const RowOverflowMenu: React.FC<RowOverflowMenuProps> = ({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={open ? 'bg-ps-recessed border-brand-500 text-brand-800' : ''}
+        className={open ? 'bg-subtle border-primary text-primary' : ''}
       />
       {open &&
         typeof document !== 'undefined' &&
@@ -288,14 +288,14 @@ export const RowOverflowMenu: React.FC<RowOverflowMenuProps> = ({
             ref={menuRef}
             role="menu"
             style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
-            className="fixed z-[85] min-w-[204px] max-w-[calc(100vw-16px)] bg-white border border-ps-strong rounded-xl shadow-ps-elevated py-1.5"
+            className="fixed z-[85] min-w-[208px] max-w-[calc(100vw-16px)] bg-surface border border-border rounded-[10px] shadow-ps-elevated py-1"
           >
             {items.map((item) => {
               const tone = item.tone ?? 'default';
               return (
                 <React.Fragment key={item.id}>
                   {item.dividerBefore && (
-                    <div className="my-1 border-t border-ps-border" role="separator" />
+                    <div className="my-1 border-t border-border" role="separator" />
                   )}
                   <button
                     type="button"
@@ -305,7 +305,7 @@ export const RowOverflowMenu: React.FC<RowOverflowMenuProps> = ({
                       setOpen(false);
                       item.onClick();
                     }}
-                    className={`w-full px-3.5 py-2.5 text-start text-xs font-extrabold flex items-center gap-2.5 transition-colors disabled:opacity-45 disabled:pointer-events-none ${MENU_TONE_CLASSES[tone]}`}
+                    className={`w-full px-3.5 py-2.5 text-start text-[13px] font-medium flex items-center gap-2.5 transition-colors disabled:opacity-45 disabled:pointer-events-none ${MENU_TONE_CLASSES[tone]}`}
                   >
                     <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
                       {item.icon}

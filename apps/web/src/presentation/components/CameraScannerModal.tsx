@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader } from '@zxing/library';
-import { Barcode, Camera, Sparkles, X } from 'lucide-react';
+import { Barcode } from 'lucide-react';
 import { playScanBeep } from '../../infrastructure/scanner/audioFeedback';
 import { useApp } from '../context/AppContext';
 import { t } from '../i18n/teamTranslations';
+import { Button, Modal, TextField } from './ui';
 
 interface CameraScannerModalProps {
   isOpen: boolean;
@@ -16,8 +17,8 @@ const QUICK_TEST_BARCODES = [
   { label: 'بنادول إكسترا (تسعيرتان)', code: '6221044001125' },
   { label: 'أوجمنتين 1 جم', code: '6221044223107' },
   { label: 'كتافلام 50 مجم', code: '6221018011402' },
-  { label: 'كونكور 5 مجم (3 شرائط)', code: '6223001450228' },
-  { label: 'زيثروماكس (منتهي الصلاحية!)', code: '6221055003118' },
+  { label: 'كونكور 5 مجم', code: '6223001450228' },
+  { label: 'زيثروماكس (منتهي)', code: '6221055003118' },
 ];
 
 export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
@@ -27,7 +28,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   title,
 }) => {
   const { locale } = useApp();
-  const modalTitle = title ?? t(locale, 'مسح باركود الدواء بالكاميرا', 'Scan Medicine Barcode');
+  const modalTitle = title ?? t(locale, 'مسح باركود الدواء', 'Scan Medicine Barcode');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
@@ -52,7 +53,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
           setCameraError(
-            'الكاميرا تتطلب اتصالاً آمناً (HTTPS) أو متصفحاً حديثاً. يمكنك كتابة الرقم أو تجربة الأزرار السريعة بالأسفل فوراً.'
+            t(
+              locale,
+              'الكاميرا تتطلب اتصالاً آمناً (HTTPS). يمكنك إدخال الرقم يدوياً بالأسفل.',
+              'Camera requires HTTPS. You can enter the barcode manually below.'
+            )
           );
           return;
         }
@@ -65,7 +70,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             audio: false,
           });
           if (cancelled) {
-            stream.getTracks().forEach((t) => t.stop());
+            stream.getTracks().forEach((tr) => tr.stop());
             return;
           }
           if (videoRef.current) {
@@ -107,7 +112,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       } catch {
         if (!cancelled) {
           setCameraError(
-            'لم يتم منح إذن الكاميرا أو الجهاز بدون كاميرا. يمكنك إدخال الرقم يدوياً أو استخدام المحاكاة السريعة بالأسفل.'
+            t(
+              locale,
+              'تعذر تشغيل الكاميرا أو لم يُمنح الإذن. أدخل الرقم يدوياً أو استخدم الاختصار التجريبي بالأسفل.',
+              'Camera unavailable or permission denied. Enter the code manually or pick a sample below.'
+            )
           );
         }
       }
@@ -119,129 +128,106 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
       if (zxingReader) zxingReader.reset();
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (stream) stream.getTracks().forEach((tr) => tr.stop());
     };
-  }, [isOpen, onClose, onDetected]);
-
-  if (!isOpen) return null;
+  }, [isOpen, onClose, onDetected, locale]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="camera-scanner-title"
-      className="ps-modal-backdrop fixed inset-0 z-50 bg-ps-dark/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={modalTitle}
+      closeLabel={t(locale, 'إغلاق', 'Close')}
+      size="md"
+      bodyClassName="p-4 sm:p-5 space-y-4"
     >
-      <div className="ps-modal-panel bg-white w-full sm:max-w-md rounded-t-xl sm:rounded-xl overflow-hidden shadow-ps-modal border border-ps-border max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 bg-ps-dark text-white shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Camera className="w-4 h-4 text-brand-400 shrink-0" />
-            <h3 id="camera-scanner-title" className="font-extrabold text-sm truncate">
-              {modalTitle}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition-colors"
-            aria-label={t(locale, 'إغلاق', 'Close')}
+      {/* Viewfinder */}
+      <div className="relative bg-ink-primary rounded-lg overflow-hidden aspect-video flex items-center justify-center border border-border">
+        <video
+          ref={videoRef}
+          className="w-full h-full object-cover"
+          playsInline
+          muted
+        />
+        <div className="absolute inset-6 pointer-events-none flex items-center justify-center">
+          <svg
+            viewBox="0 0 240 120"
+            className="w-full h-full max-w-[240px] max-h-[120px]"
+            fill="none"
+            aria-hidden="true"
           >
-            <X className="w-4 h-4" />
-          </button>
+            <path d="M2 24V2H24" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.9" />
+            <path d="M216 2H238V24" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.9" />
+            <path d="M2 96V118H24" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.9" />
+            <path d="M216 118H238V96" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.9" />
+            <line x1="16" y1="60" x2="224" y2="60" stroke="#5a9992" strokeWidth="1.5" strokeOpacity="0.9" />
+          </svg>
         </div>
-        <div className="h-1 bg-brand-600 w-full shrink-0" aria-hidden="true" />
-
-        <div className="p-4 space-y-4 overflow-y-auto safe-sheet-bottom sm:pb-4">
-          {/* Camera Viewfinder with Crisp SVG Reticle */}
-          <div className="relative bg-ps-dark rounded-lg overflow-hidden aspect-video flex items-center justify-center border border-slate-800">
-            <video
-              ref={videoRef}
-              className="w-full h-full object-cover"
-              playsInline
-              muted
-            />
-            <div className="absolute inset-5 pointer-events-none flex items-center justify-center">
-              <svg
-                viewBox="0 0 240 120"
-                className="w-full h-full max-w-[240px] max-h-[120px]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path d="M2 24V2H24" stroke="#2dd4bf" strokeWidth="3" />
-                <path d="M216 2H238V24" stroke="#2dd4bf" strokeWidth="3" />
-                <path d="M2 96V118H24" stroke="#2dd4bf" strokeWidth="3" />
-                <path d="M216 118H238V96" stroke="#2dd4bf" strokeWidth="3" />
-                <line x1="16" y1="60" x2="224" y2="60" stroke="#2dd4bf" strokeWidth="1.5" strokeOpacity="0.85" />
-              </svg>
-            </div>
-            {cameraError && (
-              <div className="absolute inset-0 bg-ps-dark/95 p-4 flex flex-col items-center justify-center text-center gap-2">
-                <Barcode className="w-6 h-6 text-brand-400" />
-                <p className="text-xs text-slate-200 font-semibold leading-relaxed max-w-xs">
-                  {cameraError}
-                </p>
-              </div>
-            )}
+        {cameraError && (
+          <div className="absolute inset-0 bg-ink-primary/95 p-5 flex flex-col items-center justify-center text-center gap-2.5">
+            <Barcode className="w-6 h-6 text-[#8ab9b3]" aria-hidden="true" />
+            <p className="text-[13px] text-white/90 leading-relaxed max-w-xs">
+              {cameraError}
+            </p>
           </div>
+        )}
+      </div>
 
-          {/* Manual Barcode Input Fallback */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (manualCode.trim()) {
+      {/* Manual Barcode Fallback */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (manualCode.trim()) {
+            playScanBeep();
+            onDetected(manualCode.trim());
+            setManualCode('');
+            onClose();
+          }
+        }}
+        className="flex items-end gap-2"
+      >
+        <TextField
+          label={t(locale, 'إدخال رقم الباركود يدوياً', 'Enter barcode manually')}
+          type="text"
+          inputMode="numeric"
+          dir="ltr"
+          monospace
+          value={manualCode}
+          onChange={(e) => setManualCode(e.target.value)}
+          placeholder="622xxxxxxxxxx"
+          containerClassName="flex-1"
+        />
+        <Button type="submit" variant="primary" size="md">
+          {t(locale, 'تطبيق', 'Apply')}
+        </Button>
+      </form>
+
+      {/* Quick Test Barcodes */}
+      <div className="pt-3 border-t border-border space-y-2">
+        <div className="text-xs font-medium text-ink-muted">
+          {t(
+            locale,
+            'تجربة سريعة بدون علبة دواء:',
+            'Quick test without a physical box:'
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_TEST_BARCODES.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => {
                 playScanBeep();
-                onDetected(manualCode.trim());
-                setManualCode('');
+                onDetected(item.code);
                 onClose();
-              }
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="text"
-              inputMode="numeric"
-              dir="ltr"
-              value={manualCode}
-              onChange={(e) => setManualCode(e.target.value)}
-              placeholder="622xxxxxxxxxx"
-              className="ps-input flex-1 ps-code text-start"
-            />
-            <button type="submit" className="ps-btn-primary shrink-0 px-4">
-              {t(locale, 'إدخال', 'Submit')}
+              }}
+              className="px-2.5 py-1.5 min-h-[34px] rounded-md bg-subtle hover:bg-primary-soft hover:text-primary hover:border-primary-border text-ink-primary border border-border text-xs font-medium transition-colors"
+            >
+              {item.label}
             </button>
-          </form>
-
-          {/* Quick Demo Barcode Simulator */}
-          <div className="ps-well p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-ps-navy">
-              <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-              <span>
-                {t(
-                  locale,
-                  'محاكاة مسح سريع (للتجربة بدون علبة دواء):',
-                  'Quick scan simulator (test without physical box):'
-                )}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_TEST_BARCODES.map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  onClick={() => {
-                    playScanBeep();
-                    onDetected(item.code);
-                    onClose();
-                  }}
-                  className="px-2.5 py-1.5 min-h-[34px] rounded-md bg-white hover:bg-brand-600 hover:text-white hover:border-brand-600 text-ps-navy border border-ps-strong text-xs font-bold transition-colors"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };
